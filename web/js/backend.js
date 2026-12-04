@@ -7,6 +7,7 @@ import * as G from './graph.js?v=__V__';
 import * as X from './excel.js?v=__V__';
 import * as P from './pdf.js?v=__V__';
 import { TRANSPORTISTAS_HABITUALES } from './catalogo.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 const INDICE = 'indice.json';
 /**
@@ -35,8 +36,8 @@ async function asegurarNombreArchivo(id) {
   const viejo = e.archivo || `op-${id}.json`;
   const nuevo = `${nombreReporte(e)}.json`;
   if (viejo === nuevo) return;
-  await G.renombrarArchivo(viejo, nuevo);
-  if (cache.has(viejo)) { cache.set(nuevo, cache.get(viejo)); cache.delete(viejo); }
+  await G.renombrarArchivo(fis(viejo), fis(nuevo));
+  if (cache.has(fis(viejo))) { cache.set(fis(nuevo), cache.get(fis(viejo))); cache.delete(fis(viejo)); }
   await mutar(INDICE, (I2) => { const x = I2.operaciones.find((y) => y.id === Number(id)); if (x) { x.archivo = nuevo; x.nombre = nombreReporte(x); } });
 }
 /** Migra operaciones creadas con el nombre interno antiguo (op-N.json) al nombre del reporte. */
@@ -62,28 +63,44 @@ const fh = (s) => { const t = s ? C.fmtDT(C.toMs(s)) : null; return t ? `${t.sli
 function indiceVacio() { return { version: 1, seq_op: 0, seq_t: 0, operaciones: [], transportistas: [], usuarios: [] }; }
 function opVacia() { return { operacion: null, op_transportistas: [], unidades: [], viajes: [], reportes: [], etapas: [], seq: 0, historial: [] }; }
 
-async function leer(nombre, forzar = false) {
-  const c = cache.get(nombre);
+/* ---------------- sedes: cada una con sus archivos; los usuarios son compartidos ----------------
+   Chancay usa la carpeta de la app; Pisco, su subcarpeta "Pisco/". El portal de transportistas es común. */
+const fis = (n) => (n.startsWith('Portal/') ? n : `${sede().carpeta}${n}`);
+const RAIZ = INDICE; // índice de Chancay: guarda los usuarios de todas las sedes
+const CAMPOS_USUARIOS = ['usuarios', 'rol_por_defecto'];
+async function leerF(f, forzar = false, esIndice = false) {
+  const c = cache.get(f);
   if (c && !forzar && Date.now() - c.at < FRESCO_MS) return c.data;
-  const { data, etag } = await G.leerJSON(nombre);
-  const d = nombre === INDICE ? { ...indiceVacio(), ...(data || {}) } : data;
-  cache.set(nombre, { data: d, etag, at: Date.now() });
+  const { data, etag } = await G.leerJSON(f);
+  let d = esIndice ? { ...indiceVacio(), ...(data || {}) } : data;
+  // Otra sede: los usuarios vienen del índice principal
+  if (esIndice && f !== RAIZ) { const R = await leerF(RAIZ, forzar, true); d = { ...d, usuarios: R.usuarios || [], rol_por_defecto: R.rol_por_defecto }; }
+  cache.set(f, { data: d, etag, at: Date.now() });
   return d;
 }
+const leer = (nombre, forzar = false) => leerF(fis(nombre), forzar, nombre === INDICE);
 
-const leerSync = () => cache.get(INDICE)?.data || indiceVacio();
+const leerSync = () => cache.get(fis(INDICE))?.data || indiceVacio();
 
 /** Aplica fn(datos) y guarda; reintenta si hubo un cambio concurrente. */
 async function mutar(nombre, fn) {
+  const f = fis(nombre), esIndice = nombre === INDICE;
   for (let intento = 0; intento < 5; intento++) {
-    if (intento > 0 || !cache.has(nombre)) await leer(nombre, true);
-    const c = cache.get(nombre);
+    if (intento > 0 || !cache.has(f)) await leerF(f, true, esIndice);
+    const c = cache.get(f);
     if (c.data === null) throw err(404, 'La operación ya no existe');
     const d = clon(c.data);
+    const antesU = esIndice && f !== RAIZ ? JSON.stringify(CAMPOS_USUARIOS.map((k) => d[k])) : null;
     const resultado = await fn(d);
     try {
-      const etag = await G.guardarJSON(nombre, d, c.etag);
-      cache.set(nombre, { data: d, etag, at: Date.now() });
+      let guardar = d;
+      if (antesU !== null) {
+        // Índice de otra sede: los cambios de usuarios se guardan en el índice principal
+        if (JSON.stringify(CAMPOS_USUARIOS.map((k) => d[k])) !== antesU) await mutarRaizUsuarios(d);
+        guardar = { ...d }; CAMPOS_USUARIOS.forEach((k) => delete guardar[k]);
+      }
+      const etag = await G.guardarJSON(f, guardar, c.etag);
+      cache.set(f, { data: d, etag, at: Date.now() });
       return resultado;
     } catch (e) {
       if (e.status !== 412) throw e;
@@ -92,6 +109,18 @@ async function mutar(nombre, fn) {
   }
   throw err(409, 'Otro usuario está guardando cambios al mismo tiempo. Intente de nuevo.');
 }
+async function mutarRaizUsuarios(d) {
+  for (let intento = 0; intento < 5; intento++) {
+    const R = clon(await leerF(RAIZ, true, true));
+    const etagR = cache.get(RAIZ).etag;
+    CAMPOS_USUARIOS.forEach((k) => { R[k] = d[k]; });
+    try { const etag = await G.guardarJSON(RAIZ, R, etagR); cache.set(RAIZ, { data: R, etag, at: Date.now() }); return; }
+    catch (e) { if (e.status !== 412) throw e; }
+  }
+  throw err(409, 'Otro usuario está guardando cambios al mismo tiempo. Intente de nuevo.');
+}
+/** Al cambiar de sede se descartan los datos en memoria. */
+export function cambiarSede() { cache.clear(); opActualId = null; }
 
 function historial(D, accion, detalle) {
   D.historial = D.historial || [];
@@ -244,8 +273,8 @@ async function crearOperacion(o, D = opVacia()) {
   D.operacion = { id, empresa: 'PACIFICO DESPACHOS S.A.C.', estado: 'EN CURSO', params: '{}', creado_en: ahora(), ...o, id };
   historial(D, 'crear_operacion', `${o.nave} / ${o.orden}`);
   try {
-    const etag = await G.guardarJSON(archivo, D, null);
-    cache.set(archivo, { data: D, etag, at: Date.now() });
+    const etag = await G.guardarJSON(fis(archivo), D, null);
+    cache.set(fis(archivo), { data: D, etag, at: Date.now() });
   } catch (e) {
     await mutar(INDICE, (I) => { I.operaciones = I.operaciones.filter((x) => x.id !== id); });
     throw e;
@@ -350,8 +379,8 @@ ruta('PUT', '/operaciones/:id', async ({ id }, b) => {
 ruta('DELETE', '/operaciones/:id', async ({ id }) => {
   ADMIN();
   const archivo = await opFile(id);
-  await G.eliminarArchivo(archivo);
-  cache.delete(archivo);
+  await G.eliminarArchivo(fis(archivo));
+  cache.delete(fis(archivo));
   await mutar(INDICE, (I) => { I.operaciones = I.operaciones.filter((x) => x.id !== Number(id)); });
   return { ok: true };
 });
@@ -477,7 +506,7 @@ ruta('POST', '/transportistas/registrar', async (p, b) => {
       const u = I.usuarios.find((x) => x.email === acceso);
       if (u && u.rol !== 'transportista') throw err(409, `${acceso} ya es un usuario interno (${u.rol})`);
       if (u) Object.assign(u, { transportista_id: info.t.id, activo: true, nombre: S(b.acceso_nombre) || u.nombre });
-      else I.usuarios.push({ email: acceso, nombre: S(b.acceso_nombre) || info.t.contacto || acceso, rol: 'transportista', transportista_id: info.t.id, activo: true });
+      else I.usuarios.push({ email: acceso, nombre: S(b.acceso_nombre) || info.t.contacto || acceso, rol: 'transportista', sede: sede().id, transportista_id: info.t.id, activo: true });
     }
   });
   // Los viajes que quedaron sin empresa se completan con la LISTA de cada operación
@@ -872,7 +901,7 @@ function correoHTML(op, res, enlaces, urlApp, mensaje) {
   <p style="font-size:12px;color:#5e6b7c">Ingrese con su usuario corporativo de Microsoft 365 asignado. Los archivos están guardados en SharePoint (sitio PacificoTP).</p>
   </div></div>`;
 }
-const carpetaPresentacion = (op) => `Presentaciones/${nombreReporte(op)}`;
+const carpetaPresentacion = (op) => `${sede().carpeta}Presentaciones/${nombreReporte(op)}`;
 
 ruta('GET', '/finalizacion/destinatarios', async () => {
   ESCRIBE();
@@ -1001,7 +1030,7 @@ ruta('POST', '/usuarios', async (p, b) => {
     // Al registrar el primer usuario, el administrador actual queda registrado también para no perder el acceso.
     if (!I.usuarios.length && email !== yo.email) I.usuarios.push({ email: yo.email, nombre: yo.nombre, rol: 'admin', activo: true });
     if (I.usuarios.some((u) => u.email === email)) throw err(409, 'Ese usuario ya está registrado');
-    I.usuarios.push({ email, nombre: S(b.nombre) || email, rol: b.rol, transportista_id: tid, activo: true });
+    I.usuarios.push({ email, nombre: S(b.nombre) || email, rol: b.rol, transportista_id: tid, ...(b.rol === 'transportista' ? { sede: sede().id } : {}), activo: true });
   });
   if (b.rol === 'transportista') return activarPortal(email);
   return { ok: true };
@@ -1091,7 +1120,7 @@ async function leerPortal(archivo) {
 /** Publica la operación D en la carpeta de cada usuario transportista que participa en ella. */
 async function publicarPortalOp(D, soloEmail = null) {
   const I = await leer(INDICE);
-  const usuarios = (I.usuarios || []).filter((u) => u.rol === 'transportista' && u.activo !== false && u.transportista_id && (!soloEmail || u.email === soloEmail));
+  const usuarios = (I.usuarios || []).filter((u) => u.rol === 'transportista' && (u.sede || 'chancay') === sede().id && u.activo !== false && u.transportista_id && (!soloEmail || u.email === soloEmail));
   for (const u of usuarios) {
     const v = vistaTransportista(D, I, u.transportista_id);
     const participa = v.viajes.length || v.unidades.length || D.op_transportistas.some((p) => p.transportista_id === u.transportista_id);
@@ -1146,7 +1175,7 @@ ruta('POST', '/portal/republicar', async () => {
   ADMIN();
   publicado.clear();
   const I = await leer(INDICE, true);
-  const us = (I.usuarios || []).filter((u) => u.rol === 'transportista' && u.activo !== false);
+  const us = (I.usuarios || []).filter((u) => u.rol === 'transportista' && (u.sede || 'chancay') === sede().id && u.activo !== false);
   const avisos = [];
   for (const u of us) { const r = await activarPortal(u.email); if (r.aviso) avisos.push(`${u.email}: ${r.aviso}`); }
   return { usuarios: us.length, avisos };

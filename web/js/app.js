@@ -8,6 +8,7 @@ import * as G from './graph.js?v=__V__';
 import { vPortal, vPortalUnidades } from './views-portal.js?v=__V__';
 import { vResumenAnual } from './views-resumen.js?v=__V__';
 import * as B from './backend.js?v=__V__';
+import { SEDES, sede, sedeId, setSede } from './sede.js?v=__V__';
 
 const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
@@ -118,7 +119,7 @@ function configAvanzada() {
 async function cargarOps() {
   state.ops = await api('/operaciones');
   let guardada = null;
-  try { guardada = Number(localStorage.getItem('opId')); } catch { /* */ }
+  try { guardada = Number(localStorage.getItem(`opId-${sede().id}`) || (sede().id === 'chancay' ? localStorage.getItem('opId') : '')); } catch { /* */ }
   if (!state.ops.some((o) => o.id === state.opId)) {
     state.opId = state.ops.find((o) => o.id === guardada)?.id ?? state.ops[0]?.id ?? null;
   }
@@ -131,7 +132,7 @@ export async function refrescarOps(selectId) {
 function setOp(id) {
   state.opId = id;
   B.setOpActual(id);
-  try { localStorage.setItem('opId', String(id)); } catch { /* */ }
+  try { localStorage.setItem(`opId-${sede().id}`, String(id)); } catch { /* */ }
 }
 
 async function iniciar() {
@@ -162,14 +163,37 @@ function actualizarShell(ruta) {
   if (h) h.innerHTML = `<span class="ico" style="background:linear-gradient(145deg, ${COLOR[act] || '#2563eb'}, color-mix(in srgb, ${COLOR[act] || '#2563eb'} 70%, #000))">${ICON[act] || ''}</span>${esc(RUTAS[ruta].t)}`;
 }
 let shellDe = null;
+/** Pantalla de elección de sede. */
+function vSede(root) {
+  const ruta = (s) => `${s.origen} <span>→</span> ${s.puerto}`;
+  root.innerHTML = `<div class="login sede-sel"><div class="card">
+    <div class="brand" style="color:var(--text);padding:0 0 6px"><div class="brand-logo">${ICON.viajes.replace('stroke="currentColor"', 'stroke="#fff"')}</div>
+    <div>Control de Unidades<small style="color:var(--muted)">Pacífico Despachos</small></div></div>
+    <h2 style="margin:16px 0 4px">¿Qué operación vas a trabajar?</h2>
+    <p class="muted" style="margin:0 0 16px">Cada sede tiene sus propias operaciones, transportistas y unidades. Puedes cambiarla luego desde el menú.</p>
+    <div class="sede-ops">${Object.values(SEDES).map((s) => `<button type="button" class="sede-op" data-sede="${s.id}" style="--c:${s.color}">
+      <b>${esc(s.titulo)}</b><small>${ruta(s)}</small><em>${esc(s.procesos)}</em></button>`).join('')}</div></div></div>`;
+  root.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => elegirSede(b.dataset.sede)));
+}
+async function elegirSede(id) {
+  const cambia = sedeId() !== id;
+  setSede(id);
+  if (cambia) { B.cambiarSede(); state.opId = null; shellDe = null; rutaAnterior = null; }
+  try { await cargarOps(); B.setOpActual(state.opId); } catch (e) { toast(e.message, true); }
+  mostrarIntro({ sede: id });
+  if ((location.hash.replace(/^#\/?/, '').split('?')[0] || 'tablero') !== 'tablero') location.hash = '#/tablero'; else render();
+}
+
 function shell(root, ruta) {
-  const clave = `${state.user?.email}|${state.user?.rol}`;
+  const clave = `${state.user?.email}|${state.user?.rol}|${sede().id}`;
   if (shellDe === clave && $('#view', root)) { actualizarShell(ruta); pintarSelector(); return; }
   shellDe = clave;
   root.innerHTML = `<div class="layout${esInvitado() ? ' solo' : ''}">
     <aside class="side" id="side">
-      <div class="brand"><div class="brand-logo">${ICON.viajes}</div><div>Control de Unidades<small>Despacho · Acopio · Embarque</small></div>
+      <div class="brand"><div class="brand-logo">${ICON.viajes}</div><div>Control de Unidades<small>${esc(sede().procesos)}</small></div>
         <button type="button" class="cerrar-menu" id="menu-x" aria-label="Cerrar menú">✕</button></div>
+      ${esTransp() || esInvitado() ? '' : `<button type="button" class="sede-chip" id="b-sede" style="--c:${sede().color}" title="Cambiar de sede">
+        <span><small>Sede</small><b>${esc(sede().titulo)}</b></span><i>⇄</i></button>`}
       <nav class="nav">${(esTransp() ? NAV_PORTAL : esInvitado() ? [] : NAV).map(([sec, items]) => `<div class="sep">${sec}</div>${items.filter((k) => !RUTAS[k].admin || esAdmin())
         .map((k) => `<a href="#/${k}" data-k="${k}" style="--c:${COLOR[k] || '#3b82f6'}">${icoNav(k)}<span>${RUTAS[k].t}</span></a>`).join('')}`).join('')}</nav>
     </aside>
@@ -221,6 +245,12 @@ function shell(root, ruta) {
   $('#b-html')?.addEventListener('click', () => (esTransp() ? descargarHTML($('#view'), tituloPag()) : selector('html')));
   $('#b-link')?.addEventListener('click', () => selector('compartir'));
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a') && $('#side').classList.contains('open')) { $('#side').classList.remove('open'); $('#menu-velo').classList.remove('on'); } });
+  $('#b-sede')?.addEventListener('click', () => modal({
+    title: 'Cambiar de sede',
+    body: `<div class="sede-ops">${Object.values(SEDES).map((s) => `<button type="button" class="sede-op${s.id === sede().id ? ' on' : ''}" data-sede="${s.id}" style="--c:${s.color}">
+      <b>${esc(s.titulo)}</b><small>${esc(s.origen)} → ${esc(s.puerto)}</small><em>${esc(s.procesos)}</em></button>`).join('')}</div>`,
+    onOpen: (dlg) => dlg.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => { dlg.close(); dlg.remove(); if (b.dataset.sede !== sede().id) elegirSede(b.dataset.sede); })),
+  }));
   $('#salir').addEventListener('click', () => { B.cerrarSesion(); state.user = null; shellDe = null; location.hash = '#/login'; });
   $('#tema').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -314,6 +344,8 @@ async function render() {
     shellDe = null; rutaAnterior = null;
     return vLogin(root, errorLogin);
   }
+  // Usuarios internos: primero eligen la sede de trabajo (Chancay o Pisco)
+  if (!sedeId() && !esTransp() && !esInvitado()) { shellDe = null; rutaAnterior = null; return vSede(root); }
   const qOp = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('op'));
   if (qOp && !esTransp() && qOp !== state.opId && state.ops.some((o) => o.id === qOp)) setOp(qOp);
   const permitida = (k) => RUTAS[k] && (esInvitado() ? k === 'ver' : esTransp() ? RUTAS[k].portal : !RUTAS[k].portal && (!RUTAS[k].admin || esAdmin()));

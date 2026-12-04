@@ -44,7 +44,8 @@ function estadoCamion(t, x0, xFin) {
 
 function alturaRuma(t) { return 52 + 30 * suave((t - 10.4) / 2); }
 
-export function escena(canvas, t0, reducido) {
+export function escena(canvas, t0, reducido, SE = { ORIGEN: 'HUACHO', PUERTO: 'CSPCP', puerto: 'Puerto CSPCP', origen: 'Salinas Huacho', nombre: 'Chancay', id: 'chancay' }) {
+  const ROT = { origen: SE.origen.toUpperCase(), puerto: SE.puerto.toUpperCase(), terminal: SE.id === 'pisco' ? 'TPP PARACAS' : 'CHANCAY TERMINAL', nave: SE.id === 'pisco' ? 'PARACAS' : 'CHANCAY' };
   const ctx = canvas.getContext('2d');
   let W = 0, H = 0, dpr = 1, s = 1, oy = 0, VW = 1600, camX = null, camMin = 0, camMax = 0;
   let gCielo, vivo = true, tPrev = 0;
@@ -238,7 +239,7 @@ export function escena(canvas, t0, reducido) {
     ctx.beginPath(); ctx.moveTo(1180, 644); ctx.lineTo(1192, 644); ctx.lineTo(1188, 696); ctx.lineTo(1178, 696); ctx.closePath(); ctx.fill();
     ctx.fillStyle = blanco; ctx.fillRect(1116, 628, 78, 4);
     ctx.fillStyle = '#ef4444'; [1118, 1176].forEach((x) => { ctx.fillRect(x, 694, 18, 7); ctx.fillStyle = '#b91c1c'; ctx.fillRect(x + 2, 699, 5, 3); ctx.fillRect(x + 11, 699, 5, 3); ctx.fillStyle = '#ef4444'; });
-    ctx.fillStyle = '#f8fafc'; ctx.font = '700 7px Inter, system-ui, sans-serif'; ctx.fillText('CHANCAY TERMINAL', 1124, 640);
+    ctx.fillStyle = '#f8fafc'; ctx.font = '700 7px Inter, system-ui, sans-serif'; ctx.fillText(ROT.terminal, 1124 + (ROT.terminal.length < 14 ? 10 : 0), 640);
     // columna
     ctx.fillStyle = azul2; ctx.fillRect(1151, 500, 18, 130); ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(1151, 500, 4, 130);
     ctx.fillStyle = blanco; ctx.fillRect(1146, 596, 28, 12); ctx.fillStyle = azul; ctx.fillRect(1146, 606, 28, 3);
@@ -353,7 +354,7 @@ export function escena(canvas, t0, reducido) {
     ctx.fillStyle = G.casco; ctx.fill(CASCO);
     ctx.fillStyle = '#b91c1c'; ctx.fill(FRANJA);
     ctx.fillStyle = '#e2e8f0'; ctx.fillRect(1206, 559, 1700, 3);
-    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '800 16px Inter, system-ui, sans-serif'; ctx.fillText('CHANCAY', 1240, 640);
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '800 16px Inter, system-ui, sans-serif'; ctx.fillText(ROT.nave, 1240, 640);
     ctx.fillStyle = 'rgba(255,255,255,.65)'; for (let y = 690; y < 760; y += 10) ctx.fillRect(1700, y, 8, 2); // marcas de calado
     ctx.translate(0, -52); // la cubierta está 52 más arriba: nave de mayor francobordo
     // superestructura (popa)
@@ -440,9 +441,9 @@ export function escena(canvas, t0, reducido) {
     ctx.font = '800 17px Inter, system-ui, sans-serif'; ctx.textAlign = 'center';
     if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
     ctx.fillStyle = 'rgba(186,230,253,.9)';
-    ctx.fillText('SALINAS HUACHO', 110, 772);
+    ctx.fillText(ROT.origen, 110, 772);
     ctx.fillText('LOZA DE ACOPIO', 1005, 776);
-    ctx.fillText('PUERTO CSPCP', 1520, 800);
+    ctx.fillText(ROT.puerto, 1520, 800);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     ctx.textAlign = 'start';
     ctx.globalAlpha = 1;

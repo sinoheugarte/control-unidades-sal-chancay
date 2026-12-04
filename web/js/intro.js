@@ -2,6 +2,7 @@
 // desde Salinas Huacho hasta el Puerto CSPCP al amanecer y cierre con el título animado.
 // Se muestra una vez por sesión del navegador; un clic o una tecla la saltan.
 import { escena } from './intro-escena.js?v=__V__';
+import { SEDES, sede } from './sede.js?v=__V__';
 
 const DURACION = 20500;
 
@@ -185,8 +186,15 @@ function musica(t0, ctx) {
 /* Los navegadores (y el visor de Android) sólo permiten sonido después de un toque del usuario.
    Si el audio ya puede sonar (p. ej. en la app nativa) la presentación arranca sola; si no, se muestra
    una portada "Toca para comenzar": ese toque habilita la música y arranca la presentación. */
-export function mostrarIntro() {
-  try { if (sessionStorage.getItem('intro-vista')) return; sessionStorage.setItem('intro-vista', '1'); } catch { /* sin storage */ }
+let SE = sede(); // sede de la presentación (nombres del origen y del puerto)
+export function mostrarIntro(op = {}) {
+  SE = (op.sede && SEDES[op.sede]) || sede();
+  // Una vez por sesión y por sede (la de Chancay conserva la marca anterior)
+  try {
+    const clave = `intro-vista-${SE.id}`;
+    if (sessionStorage.getItem(clave) || (SE.id === 'chancay' && sessionStorage.getItem('intro-vista'))) return;
+    sessionStorage.setItem(clave, '1'); if (SE.id === 'chancay') sessionStorage.setItem('intro-vista', '1');
+  } catch { /* sin storage */ }
   const reducido = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -248,13 +256,13 @@ function presentar(st, reducido, actx) {
   el.innerHTML = `<div class="aur"><i></i><i></i><i></i></div><canvas></canvas>
     <div class="esc"><canvas class="mundo"></canvas><div class="anillo"></div><div class="anillo b"></div><div class="logo">${LOGO}</div>
       <div class="tit"><h1>${[...titulo].map((ch, i) => `<span style="animation-delay:${(13.2 + i * 0.06).toFixed(3)}s,16s">${ch === ' ' ? '&nbsp;' : ch}</span>`).join('')}</h1>
-        <div class="sub">${[['Despacho', '#38bdf8'], ['Acopio', '#34d399'], ['Embarque', '#a78bfa']].map(([t, c], i) => `<b style="--c:${c};animation-delay:${(14.6 + i * 0.3).toFixed(2)}s"><i></i>${t}</b>`).join('')}</div>
-        <div class="emp">Pacífico Despachos · Acopio de sal · Chancay</div></div></div>
+        <div class="sub">${[[SE.despacho ? 'Despacho' : 'Recepción', '#38bdf8'], ['Acopio', '#34d399'], ['Embarque', '#a78bfa']].map(([t, c], i) => `<b style="--c:${c};animation-delay:${(14.6 + i * 0.3).toFixed(2)}s"><i></i>${t}</b>`).join('')}</div>
+        <div class="emp">Pacífico Despachos · Acopio de sal · ${SE.nombre}</div></div></div>
     <div class="flash"></div><div class="controles"><button type="button" class="snd">🔊 Activar música</button><button type="button" class="skip">Saltar ›</button></div><div class="prog"><i></i></div>`;
   document.body.appendChild(el);
   const parar = particulas(el.querySelector('canvas'), reducido);
   const t0 = performance.now();
-  const pararEscena = escena(el.querySelector('canvas.mundo'), t0, reducido);
+  const pararEscena = escena(el.querySelector('canvas.mundo'), t0, reducido, SE);
   const audio = reducido ? null : musica(t0, actx);
   const bSnd = el.querySelector('.snd');
   const pintarSnd = () => { const on = audio?.sonando(); bSnd.classList.toggle('on', !!on); bSnd.textContent = on ? '🔊 Música' : '🔇 Activar música'; };
