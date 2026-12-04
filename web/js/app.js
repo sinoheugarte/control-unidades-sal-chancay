@@ -72,7 +72,7 @@ function vLogin(root, error = '') {
   const cfg = G.getCfg();
   root.innerHTML = `<div class="login"><div class="card">
     <div class="brand" style="color:var(--text);padding:0 0 6px"><div class="brand-logo">${ICON.viajes.replace('stroke="currentColor"', 'stroke="#fff"')}</div>
-    <div>Control de Unidades<small style="color:var(--muted)">Despacho · Acopio · Embarque</small></div></div>
+    <div>Control de Unidades<small style="color:var(--muted)">${esc(sede().titulo)}</small></div></div>
     <p class="muted" style="margin:14px 0 0">Ingrese con su cuenta corporativa de Microsoft 365. Los datos se guardan en SharePoint.</p>
     <div style="display:grid;gap:12px;margin-top:18px">
       <button class="btn primary" id="b-ms" style="justify-content:center;min-height:42px">
@@ -441,7 +441,37 @@ activarOndas(document);
 activarTablas(document.body);
 activarEquilibrio(document.body);
 activarExportes(document.body);
-mostrarIntro();
+
+/* Al abrir la app (ícono, dirección web o enlace) lo primero es elegir la operación de acopio; luego se ve su
+   presentación y, si no hay sesión de Microsoft 365, el inicio de sesión. Se pide una vez por apertura: al volver
+   del inicio de sesión de Microsoft (misma pestaña) no se repite. Los reportes compartidos (#/ver) no lo piden. */
+function selectorInicial() {
+  let ya = false;
+  try { ya = !!sessionStorage.getItem('sede-elegida'); } catch { /* */ }
+  if (ya || G.esRetornoLogin() || /^#\/?ver\b/.test(location.hash) || /[?&](code|error)=/.test(location.search)) return false;
+  const ruta = (x) => `${esc(x.origen)} <span>→</span> ${esc(x.puerto)}`;
+  const capa = document.createElement('div');
+  capa.className = 'login sede-sel sede-inicio';
+  capa.innerHTML = `<div class="card">
+    <div class="brand" style="color:var(--text);padding:0 0 6px"><div class="brand-logo">${ICON.viajes.replace('stroke="currentColor"', 'stroke="#fff"')}</div>
+    <div>Control de Unidades<small style="color:var(--muted)">Pacífico Despachos</small></div></div>
+    <h2 style="margin:16px 0 4px">¿Qué operación vas a trabajar?</h2>
+    <p class="muted" style="margin:0 0 16px">Elige la operación de acopio para comenzar.</p>
+    <div class="sede-ops">${Object.values(SEDES).map((x) => `<button type="button" class="sede-op${x.id === sedeId() ? ' on' : ''}" data-sede="${x.id}" style="--c:${x.color}">
+      <b>${esc(x.titulo)}</b><small>${ruta(x)}</small><em>${esc(x.procesos)}</em></button>`).join('')}</div></div>`;
+  document.body.appendChild(capa);
+  capa.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.sede;
+    try { sessionStorage.setItem('sede-elegida', id); } catch { /* */ }
+    if (sedeId() !== id) { setSede(id); B.cambiarSede(); state.opId = null; shellDe = null; rutaAnterior = null; }
+    mostrarIntro({ sede: id, gesto: true }); // dentro del clic: la música puede sonar
+    capa.classList.add('fuera'); setTimeout(() => capa.remove(), 500);
+    render();
+  }));
+  capa.querySelector('.sede-op.on, .sede-op')?.focus();
+  return true;
+}
+const esperaSede = selectorInicial();
 
 // Aviso de nueva versión publicada (evita trabajar con una copia antigua guardada en el navegador)
 const VERSION_APP = '__V__';
@@ -465,12 +495,12 @@ async function revisarVersion() {
 revisarVersion();
 setInterval(revisarVersion, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { if (!document.querySelector('.sede-inicio')) render(); });
 window.addEventListener('app:ops', (e) => {
   const { id, render: rerender = true, luego } = e.detail || {};
   refrescarOps(id).then(() => { if (luego) luego(); else if (rerender) render(); });
 });
-render();
+if (!esperaSede) render(); // si se muestra el selector, la app arranca al elegir la operación
 $$('dialog').forEach((d) => d.remove());
 
 // Giro del teléfono: al volver de horizontal a vertical el visor podía quedar con el zoom alejado

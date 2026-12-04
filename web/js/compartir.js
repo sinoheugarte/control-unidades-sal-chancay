@@ -1,6 +1,7 @@
 // Exportación a HTML y enlaces para compartir (SharePoint) de cualquier pantalla o sección.
 // También decora los botones de exportación con íconos representativos (Excel, PDF, HTML, enlace).
 import { state, esc, toast, modal, descargarBlob, esNativa, colores } from './core.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 const aBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
 import * as G from './graph.js?v=__V__';
 
@@ -272,7 +273,7 @@ ${secciones.length > 1 ? `<div class="rep-cuerpo">
   <nav class="rep-lat" aria-label="Pestañas compartidas"><div class="sep">Pestañas compartidas</div>${secciones.map((x, i) => `<a href="#s${i + 1}" style="--c:${x.c || '#2563eb'}"><span class="ico">${x.ico || ''}</span><span>${esc(x.titulo)}</span></a>`).join('')}</nav>
   <div class="rep-tabs">${secciones.map((x, i) => `<section id="s${i + 1}" class="rep-sec" style="--c:${x.c || '#2563eb'}"><h2 class="rep-st"><span class="ico">${x.ico || ''}</span>${esc(x.titulo)}</h2>${contenido(x, i)}</section>`).join('')}</div>
 </div>` : secciones.map((x, i) => `<section id="s${i + 1}" class="rep-sec">${contenido(x, i)}</section>`).join('')}
-<div class="rep-f">Control de Unidades · Despacho · Acopio · Embarque — reporte de solo lectura</div></div>
+<div class="rep-f">Control de Unidades · ${esc(sede().titulo)} — reporte de solo lectura</div></div>
 <script>${SCRIPT_TABLAS}</script></body></html>`;
   return new Blob([html], { type: 'text/html;charset=utf-8' });
 }

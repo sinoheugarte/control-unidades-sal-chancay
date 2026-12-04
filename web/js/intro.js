@@ -203,6 +203,8 @@ export function mostrarIntro(op = {}) {
   const nuevoAudio = () => { try { return new AC({ latencyHint: 'playback' }); } catch { try { return new AC(); } catch { return null; } } };
   // App nativa (Android): el sonido está permitido sin toque, arranca directo
   if (window.Capacitor?.isNativePlatform?.()) { const a = nuevoAudio(); a?.resume?.().catch(() => {}); return presentar(st, reducido, a); }
+  // Viene del clic en el selector de operación: ese clic ya habilita el sonido, arranca directo sin portada
+  if (op.gesto) { const a = nuevoAudio(); try { a?.resume(); } catch { /* */ } desbloquearAudio(); return presentar(st, reducido, a); }
   // Web (PC y celular): portada "Toca para comenzar"; el toque habilita el sonido
   const tapa = document.createElement('div');
   tapa.className = 'ix tapa';

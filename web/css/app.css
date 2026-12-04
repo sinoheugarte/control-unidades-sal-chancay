@@ -674,3 +674,7 @@ table.cortes tbody tr:hover td.rep:not(.vacio) { background: color-mix(in srgb, 
 .sede-chip b { font-size: 13px; } .sede-chip i { font-style: normal; font-size: 16px; opacity: .9; }
 /* Guía o ticket repetidos en el ingreso manual */
 input.invalido { border-color: var(--bad) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
+/* Selector de operación al abrir la app: cubre toda la pantalla antes del inicio de sesión */
+.sede-inicio { position: fixed; inset: 0; z-index: 9000; background: var(--bg); transition: opacity .45s ease; }
+.sede-inicio.fuera { opacity: 0; pointer-events: none; }
+.sede-op.on { box-shadow: 0 0 0 2px var(--c); }
