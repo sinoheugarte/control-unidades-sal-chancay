@@ -2,6 +2,7 @@
 import { state, api, esc, num, fecha, toast, $, $$, tabla, chart, colores, descargarBlob } from './core.js?v=__V__';
 import { exportarResumenAnual } from './excel.js?v=__V__';
 import { pdfResumenAnual } from './pdf.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
 const f = { anio: null, q: '', estado: '', cliente: '', transp: '', abiertas: new Set() };
@@ -21,7 +22,7 @@ export async function vResumenAnual(view, ctx) {
   const todas = await api('/resumen-anual');
   const anios = [...new Set(todas.map((o) => o.anio_calc).filter(Boolean))].sort((a, b) => b - a);
   if (!anios.length) {
-    view.innerHTML = `<div class="card empty"><h2>Aún no hay operaciones</h2><p>El resumen se arma solo con las operaciones de la app (cuadro de transportistas calculado con REPORTE HUACHO y REPORTE CSPCP).</p>
+    view.innerHTML = `<div class="card empty"><h2>Aún no hay operaciones</h2><p>El resumen se arma solo con las operaciones de la app (cuadro de transportistas calculado con ${[sede().reporteOrigen, sede().reportePuerto].filter(Boolean).join(' y ')}).</p>
       <a class="btn primary" href="#/operaciones">Ir a Operaciones</a></div>`;
     return;
   }
@@ -62,8 +63,8 @@ export async function vResumenAnual(view, ctx) {
     body.innerHTML = `
       <div class="kpis">
         <div class="kpi"><div class="l">Operaciones</div><div class="v">${ops.length}</div><div class="s">${ops.filter((o) => estadoDe(o) === 'FINALIZADA').length} finalizadas</div></div>
-        <div class="kpi"><div class="l">TN sal acopiada (CSPCP)</div><div class="v">${num(sum('tn_acopio'), 3)}</div></div>
-        <div class="kpi"><div class="l">TN despachada (Huacho)</div><div class="v">${num(sum('tn_despacho'), 3)}</div></div>
+        <div class="kpi"><div class="l">TN sal acopiada (${esc(sede().puertoCorto)})</div><div class="v">${num(sum('tn_acopio'), 3)}</div></div>
+        ${sede().despacho ? `<div class="kpi"><div class="l">TN despachada (${esc(sede().origenCorto)})</div><div class="v">${num(sum('tn_despacho'), 3)}</div></div>` : ''}
         <div class="kpi"><div class="l">Viajes realizados</div><div class="v">${num(sum('viajes'), 0)}</div></div>
         <div class="kpi"><div class="l">Promedio por nave</div><div class="v">${num(ops.length ? sum('tn_acopio') / ops.length : 0, 3)}</div><div class="s">TN acopiadas</div></div>
         <div class="kpi"><div class="l">Transportistas</div><div class="v">${nT}</div><div class="s">con viajes en ${f.anio}</div></div>
@@ -72,7 +73,7 @@ export async function vResumenAnual(view, ctx) {
         <div class="card"><div class="card-h"><h3>TN acopiada por nave</h3><span class="muted small">clic para ver el detalle</span></div><div class="chart-box"><canvas id="c-nave"></canvas></div></div>
         <div class="card"><div class="card-h"><h3>TN acopiada por mes</h3><span class="muted small">según inicio de acopio</span></div><div class="chart-box"><canvas id="c-mes"></canvas></div></div>
         <div class="card"><div class="card-h"><h3>Participación por transportista</h3><span class="muted small">clic para filtrar</span></div><div class="chart-box"><canvas id="c-tra"></canvas></div></div>
-        <div class="card"><div class="card-h"><h3>Transportistas por nave</h3><span class="muted small">TN final CSPCP</span></div><div class="chart-box"><canvas id="c-mat"></canvas></div></div>
+        <div class="card"><div class="card-h"><h3>Transportistas por nave</h3><span class="muted small">TN final ${esc(sede().puertoCorto)}</span></div><div class="chart-box"><canvas id="c-mat"></canvas></div></div>
       </div>
       <div class="card"><div class="card-h"><div><h3>RESUMEN ${f.anio}${f.transp ? ` · ${esc(transps.get(f.transp) || '')}` : ''}</h3>
         <div class="muted small">Tabla resumen como en el libro. Despliegue una nave (▸) para ver su cuadro de transportistas.</div></div>
@@ -89,12 +90,13 @@ export async function vResumenAnual(view, ctx) {
     body._ops = ops;
   };
 
+  const DS = sede().despacho;
   const colsT = [
     { t: 'Razón social', f: (t) => `<strong>${esc(t.razon_social)}</strong>` }, { t: 'RUC', k: 'ruc' },
     { t: 'Unidades solicitadas', k: 'unidades_solicitadas', n: 1, d: 0 }, { t: 'TN prom. x unidad', k: 'tn_prom_unidad', n: 1, d: 3 },
     { t: 'Viajes aprox.', k: 'viajes_aprox', n: 1, d: 0 }, { t: 'Total aprox. TN', k: 'tn_aprox', n: 1, d: 3 },
-    { t: 'Viajes realizados', k: 'viajes_realizados', n: 1, d: 0 }, { t: 'Total final TN Huacho', k: 'tn_huacho', n: 1, d: 3 },
-    { t: 'Total final TN CSPCP', k: 'tn_cspcp', n: 1, d: 3 }, { t: 'Observación', f: (t) => esc(t.observacion || '') },
+    { t: 'Viajes realizados', k: 'viajes_realizados', n: 1, d: 0 }, ...(DS ? [{ t: `Total final TN ${sede().origenCorto}`, k: 'tn_huacho', n: 1, d: 3 }] : []),
+    { t: `Total final TN ${sede().puertoCorto}`, k: 'tn_cspcp', n: 1, d: 3 }, { t: 'Observación', f: (t) => esc(t.observacion || '') },
   ];
   function filaOp(o, i, t) {
     const ab = f.abiertas.has(o.id);
@@ -108,7 +110,7 @@ export async function vResumenAnual(view, ctx) {
         <td class="no-print">${o.origen === 'resumen' ? '' : `<button class="btn sm" data-abrir="${o.id}">Abrir</button>`}</td></tr>
       ${ab ? `<tr><td></td><td colspan="6" style="white-space:normal;background:var(--surface-2)">
         <div class="muted small" style="margin-bottom:6px">Orden ${esc(o.orden)} · ${esc(estadoDe(o))} · ${num(t.viajes, 0)} viajes</div>
-        ${tabla(colsT, ts, { empty: 'Sin cuadro de transportistas', foot: ['TOTAL', String(ts.filter((x) => x.ruc).length), num(s('unidades_solicitadas'), 0), '-', num(s('viajes_aprox'), 0), num(s('tn_aprox'), 3), num(s('viajes_realizados'), 0), num(s('tn_huacho'), 3), num(s('tn_cspcp'), 3), ''] })}
+        ${tabla(colsT, ts, { empty: 'Sin cuadro de transportistas', foot: ['TOTAL', String(ts.filter((x) => x.ruc).length), num(s('unidades_solicitadas'), 0), '-', num(s('viajes_aprox'), 0), num(s('tn_aprox'), 3), num(s('viajes_realizados'), 0), ...(DS ? [num(s('tn_huacho'), 3)] : []), num(s('tn_cspcp'), 3), ''] })}
       </td></tr>` : ''}`;
   }
 
@@ -168,7 +170,7 @@ export async function vResumenAnual(view, ctx) {
   });
   const opsVisibles = () => $('#r-body')._ops || [];
   const datosExport = () => opsVisibles().map((o) => ({ ...o, tot: totalesOp(o), filas: filasT(o) }));
-  const nombreArch = (sufijo, ext) => `RESUMEN DE OPERACIONES ACOPIO DE SAL CHANCAY ${f.anio}${sufijo}.${ext}`;
+  const nombreArch = (sufijo, ext) => `RESUMEN DE OPERACIONES ACOPIO DE SAL ${sede().nombre.toUpperCase()} ${f.anio}${sufijo}.${ext}`;
   const empresa = () => state.ops[0]?.empresa;
   $('#b-xls').onclick = async () => { toast('Generando Excel…'); descargarBlob(await exportarResumenAnual(f.anio, datosExport()), nombreArch('', 'xlsx')); };
   $('#b-pdf').onclick = async () => { toast('Generando PDF…'); descargarBlob(await pdfResumenAnual(f.anio, datosExport(), empresa()), nombreArch('', 'pdf')); };

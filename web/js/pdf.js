@@ -1,5 +1,6 @@
 // Exportación a PDF (jsPDF + AutoTable): detalle de viajes y reporte de servicio por transportista.
-import { COLS_DETALLE, COLS_TRANSP, COLS_UNIDADES, COLS_RESUMEN_T, FILAS_CORTE, logoBase64 } from './excel.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
+import { colsDetalle, colsTransp, totalesCols, COLS_UNIDADES, colsResumenT, totalResumenT, FILAS_CORTE, logoBase64 } from './excel.js?v=__V__';
 
 const AZUL = [31, 78, 121];
 // Estilo común de las tablas de los PDF: filas alternadas y bordes finos
@@ -58,9 +59,10 @@ export async function pdfDetalle(op, viajes, tot) {
   const doc = nuevoDoc('a3');
   let y = await encabezado(doc, op, `DETALLE TRANSPORTE — ${op.nave} / ORDEN ${op.orden}`);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+  const COLS_DETALLE = colsDetalle(), DS = sede().despacho;
   const resumen = [
-    ['# VIAJES', String(tot.viajes)], ['TN PROG.', n2(tot.tn_programadas)], ['TN DESPACHO', n2(tot.tn_despacho)],
-    ['TN ACOPIO', n2(tot.tn_acopio)], ['TN DEVUELTAS', n2(tot.tn_devueltas)], ['TN EN TRÁNSITO', n2(tot.tn_transito)], ['PESO PROM.', n2(tot.peso_prom_unidad)],
+    ['# VIAJES', String(tot.viajes)], ['TN PROG.', n2(tot.tn_programadas)], ...(DS ? [['TN DESPACHO', n2(tot.tn_despacho)]] : []),
+    ['TN ACOPIO', n2(tot.tn_acopio)], ['TN DEVUELTAS', n2(tot.tn_devueltas)], DS ? ['TN EN TRÁNSITO', n2(tot.tn_transito)] : ['TN RESTANTES', n2(tot.tn_rest_acopio)], ['PESO PROM.', n2(tot.peso_prom_unidad)],
   ];
   let x = 10;
   for (const [l, v] of resumen) { doc.setFont('helvetica', 'bold'); doc.text(`${l}:`, x, y); doc.setFont('helvetica', 'normal'); doc.text(v, x + doc.getTextWidth(`${l}: `), y); x += 55; }
@@ -68,8 +70,7 @@ export async function pdfDetalle(op, viajes, tot) {
     startY: y + 4,
     head: [COLS_DETALLE.map((c) => c[0])],
     body: viajes.map((v) => COLS_DETALLE.map(([, k, , t]) => texto(v, k, t))),
-    foot: [['TOTAL', '', String(viajes.length), '', '', '', n2(suma(viajes, 'peso_origen')), '', '', String(viajes.filter((v) => v.ticket).length),
-      n2(suma(viajes, 'peso_destino_calc')), n2(suma(viajes, 'diferencia')), '', '', '', '', '', '', '', '', '', '', '', '']],
+    foot: [totalesCols(COLS_DETALLE, viajes).map((x, i) => (x === null ? '' : COLS_DETALLE[i][3] === 'n' ? n2(x) : String(x)))],
     styles: { fontSize: 6, cellPadding: 0.8, overflow: 'linebreak', lineColor: [200, 200, 200], lineWidth: 0.1 },
     headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle', fontSize: 6 },
     footStyles: { fillColor: [235, 240, 246], textColor: 0, fontStyle: 'bold' },
@@ -87,14 +88,15 @@ async function paginaTransportista(doc, op, t, viajes) {
   const w = doc.internal.pageSize.getWidth();
   let y = await encabezado(doc, op, 'REPORTE DE SERVICIO TRANSPORTE');
   const orden = [...viajes].sort((a, b) => a.nro - b.nro);
+  const COLS_TRANSP = colsTransp(), SE = sede();
   const info = [
     ['VAPOR:', op.nave, 'CLIENTE:', op.cliente],
     ['PRODUCTO:', op.producto, 'DAM:', op.dam],
     ['FECHA INICIO:', /[ T]\d{2}:\d{2}/.test(String(op.fecha_inicio || '')) && !/[ T]00:00/.test(String(op.fecha_inicio)) ? fh(op.fecha_inicio).slice(0, 16) : fecha(op.fecha_inicio), 'REFERENCIA:', op.referencia],
     ['PUNTO SALIDA:', op.punto_salida, 'TOTAL VIAJES:', String(orden.length)],
-    ['PUNTO LLEGADA:', op.punto_llegada, 'TOTAL PESO TM HUACHO:', n2(suma(orden, 'peso_origen'))],
+    ['PUNTO LLEGADA:', op.punto_llegada, SE.despacho ? `TOTAL PESO TM ${SE.ORIGEN}:` : 'TOTAL GUÍAS:', SE.despacho ? n2(suma(orden, 'peso_origen')) : String(orden.filter((v) => v.guia).length)],
     ['EMPRESA DE TRANSPORTE:', t.razon_social, 'RUC:', t.ruc],
-    ['', '', 'TOTAL PESO TM CSPCP:', n2(suma(orden, 'peso_destino_calc'))],
+    ['', '', `TOTAL PESO TM ${SE.PUERTO}:`, n2(suma(orden, 'peso_destino_calc'))],
   ];
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
@@ -123,7 +125,7 @@ async function paginaTransportista(doc, op, t, viajes) {
     startY: y,
     head: [COLS_TRANSP.map((c) => c[0])],
     body: orden.map((v) => COLS_TRANSP.map(([, k, , tt]) => texto(v, k, tt))),
-    foot: [['Total', '', String(orden.length), '', '', '', n2(suma(orden, 'peso_origen')), '', n2(suma(orden, 'peso_destino_calc'))]],
+    foot: [totalesCols(COLS_TRANSP, orden, 'Total').map((x, i) => (x === null || COLS_TRANSP[i][1] === 'ticket' ? '' : typeof x === 'number' && COLS_TRANSP[i][3] === 'n' ? n2(x) : String(x)))],
     styles: { fontSize: 7.5, cellPadding: 1, lineColor: [200, 200, 200], lineWidth: 0.1 },
     headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle' },
     footStyles: { fillColor: [235, 240, 246], textColor: 0, fontStyle: 'bold' },
@@ -192,7 +194,7 @@ export async function pdfUnidades(op, t, unidades) {
 export async function pdfResumenAnual(anio, ops, empresa, { soloTabla = false } = {}) {
   const doc = nuevoDoc('a4');
   const op = { empresa: empresa || 'PACIFICO DESPACHOS S.A.C.', nave: `Resumen ${anio}`, orden: '-' };
-  let y = await encabezado(doc, op, `RESUMEN DE OPERACIONES ACOPIO DE SAL CHANCAY ${anio}`);
+  let y = await encabezado(doc, op, `RESUMEN DE OPERACIONES ACOPIO DE SAL ${sede().nombre.toUpperCase()} ${anio}`);
   const tn = ops.reduce((s, o) => s + o.tot.tn_acopio, 0);
   doc.autoTable({
     startY: y,
@@ -210,12 +212,12 @@ export async function pdfResumenAnual(anio, ops, empresa, { soloTabla = false } 
     y = await encabezado(doc, op, `${o.nave} · ORDEN ${o.orden}`);
     doc.setFontSize(9); doc.setFont('helvetica', 'normal');
     doc.text(`Acopio: ${fecha(o.resumen?.inicio_acopio) || '—'} al ${fecha(o.resumen?.fin_acopio) || '—'} · TN sal acopiada: ${n3(o.tot.tn_acopio)} · Viajes: ${o.tot.viajes}`, 10, y);
-    const s = (k) => o.filas.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+    const COLS_RESUMEN_T = colsResumenT();
     doc.autoTable({
       startY: y + 4,
       head: [COLS_RESUMEN_T.map((c) => c[0])],
       body: o.filas.map((r) => COLS_RESUMEN_T.map(([, k, , t]) => (t === 't' ? n3(r[k] || 0) : t === 'n' ? n2(r[k] || 0) : String(r[k] ?? (k === 'observacion' ? '' : 0))))),
-      foot: [['TOTAL', String(o.filas.filter((x) => x.ruc).length), String(s('unidades_solicitadas')), '-', String(s('viajes_aprox')), n3(s('tn_aprox')), String(s('viajes_realizados')), n3(s('tn_huacho')), n3(s('tn_cspcp')), '']],
+      foot: [totalResumenT(COLS_RESUMEN_T, o.filas).map((x, i) => (typeof x === 'number' && COLS_RESUMEN_T[i][3] === 't' ? n3(x) : String(x)))],
       styles: { fontSize: 7.5, cellPadding: 1.1 }, headStyles: { fillColor: AZUL, textColor: 255, halign: 'center', valign: 'middle' },
       footStyles: { fillColor: [235, 240, 246], textColor: 0, fontStyle: 'bold' },
       columnStyles: Object.fromEntries(COLS_RESUMEN_T.map(([, , , t], i) => [i, { halign: t ? 'right' : 'left' }])),

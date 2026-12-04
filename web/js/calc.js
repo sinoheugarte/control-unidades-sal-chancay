@@ -147,6 +147,8 @@ function totales(vs, op, embarque) {
   const tnDevueltas = sum(dev, (v) => v.peso_destino_calc);
   const tnEmbarque = embarque?.tn_embarcadas ?? null;
   const tiempos = vs.filter((v) => v.tiempo_min !== null).map((v) => v.tiempo_min);
+  // Sin proceso de despacho (Pisco): lo que falta acopiar es lo programado menos lo recibido en el puerto
+  const metaAcopio = sede().despacho ? tnAcopio + tnTransito + Math.max(0, prog - tnDespacho) : Math.max(prog, tnAcopio);
   return {
     tn_programadas: prog,
     viajes: vs.length,
@@ -162,9 +164,9 @@ function totales(vs, op, embarque) {
     pct_despacho: prog ? Math.min(1, tnDespacho / prog) : 0,
     // Lo que falta acopiar = las TN de los viajes que aún no figuran en el reporte CSPCP (en tránsito, con su peso de
     // planta) más lo que aún falta despachar. Al descargar el último camión queda en 0 y el avance llega al 100 %.
-    tn_rest_acopio: r3(tnTransito + Math.max(0, prog - tnDespacho)),
-    pct_acopio: (tnAcopio + tnTransito + Math.max(0, prog - tnDespacho)) ? Math.min(1, tnAcopio / (tnAcopio + tnTransito + Math.max(0, prog - tnDespacho))) : 0,
-    meta_acopio: r3(tnAcopio + tnTransito + Math.max(0, prog - tnDespacho)),
+    tn_rest_acopio: r3(metaAcopio - tnAcopio),
+    pct_acopio: metaAcopio ? Math.min(1, tnAcopio / metaAcopio) : 0,
+    meta_acopio: r3(metaAcopio),
     tn_rest_despacho: r3(prog - tnDespacho),
     peso_prom_unidad: desc.length ? r3(tnAcopio / desc.length) : 0,
     diferencia_acopio_despacho: r3(sum(desc, (v) => v.peso_destino) - sum(desc, (v) => v.peso_origen)),
@@ -197,7 +199,7 @@ function tablaReportes(vs, op, reportes, tipo) {
     let viajesRest = rest !== null && tnTot > 0 ? (rest <= 0 ? 0 : roundUp((rest * viajesTot) / tnTot)) : null;
     // Acopio, cuando al cierre de este reporte el despacho ya cubrió lo programado: lo que falta son los viajes ya
     // despachados que aún no llegan al puerto (sus TN de planta y su cantidad), no la diferencia con lo programado.
-    if (tipo === 'acopio' && horas !== null && b !== null) {
+    if (tipo === 'acopio' && sede().despacho && horas !== null && b !== null) {
       const desp = vs.filter((v) => { const t = toMs(v.despacho_en) ?? toMs(v.fecha_despacho); return t !== null && t <= b && v.status !== STATUS.DEVUELTO; });
       const tnDesp = desp.reduce((x, v) => x + (v.peso_origen || 0), 0);
       if (prog && tnDesp >= prog) {

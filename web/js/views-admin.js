@@ -69,7 +69,7 @@ export async function vOperaciones(view, ctx) {
 }
 
 function opModal(o, despues) {
-  const nuevo = !o; o = o || { empresa: 'PACIFICO DESPACHOS S.A.C.', estado: 'EN CURSO' };
+  const nuevo = !o; o = o || { empresa: 'PACIFICO DESPACHOS S.A.C.', estado: 'EN CURSO', punto_salida: sede().origen.toUpperCase(), punto_llegada: sede().puerto.toUpperCase() };
   const f = (k, l, type = 'text', extra = '') => `<label>${l}<input name="${k}" type="${type}" value="${esc(type === 'datetime-local' ? toInputDT(o[k]) : o[k] ?? '')}" ${extra}></label>`;
   const dlg = modal({
     title: nuevo ? 'Nueva operación' : `${o.nave} · Orden ${o.orden}`,
@@ -122,7 +122,7 @@ export async function vImportar(view, ctx) {
       <input type="file" name="archivo" accept=".xlsx,.xlsm,.xls,.csv" required style="max-width:340px" aria-label="Archivo">
       <button class="btn primary">Importar</button></form><div class="small" data-res="${id}" style="margin-top:10px"></div>`;
   view.innerHTML = !op ? `<div class="card"><h2>Primero cree la operación</h2>
-      <p class="muted">Los reportes (REPORTE HUACHO, REPORTE CSPCP) y la LISTA se importan dentro de una operación (nave + orden). Créela y vuelva a esta pantalla.</p>
+      <p class="muted">Los reportes (${[sede().reporteOrigen, sede().reportePuerto].filter(Boolean).join(', ')}) y la LISTA se importan dentro de una operación (nave + orden). Créela y vuelva a esta pantalla.</p>
       <a class="btn primary" href="#/operaciones">+ Nueva operación</a></div>` : `
     <div class="alert ok">Operación activa: <strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong> · ${esc(sede().titulo)}</div>
     ${!sede().despacho ? `<div class="card"><div class="card-h"><h2>REPORTE PARACAS</h2><span class="pill info">${num(cr.viajes, 0)} viajes recibidos</span></div>
@@ -251,7 +251,7 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
     wide: true,
     submitText: 'Registrar',
     body: `<p class="muted" style="margin-top:0">Se registra la empresa en el maestro de transportistas (queda disponible en todas las operaciones, la LISTA,
-      los reportes de Huacho y CSPCP y los reportes por transportista)${conAcceso ? ' y, si lo indica, su usuario de acceso al portal' : ''}.
+      los reportes de ${[sede().origenCorto, sede().puertoCorto].filter((x, i) => i || sede().despacho).join(' y ')} y los reportes por transportista)${conAcceso ? ' y, si lo indica, su usuario de acceso al portal' : ''}.
       Si el RUC o la razón social ya existen, se completa ese registro sin duplicarlo.</p>
       <datalist id="dl-ruc">${[...maestro, ...TRANSPORTISTAS_HABITUALES].filter((t) => t.ruc).map((t) => `<option value="${esc(t.ruc)}">${esc(t.razon_social)}</option>`).join('')}</datalist>
       <h3 style="margin:6px 0 8px">Empresa</h3>

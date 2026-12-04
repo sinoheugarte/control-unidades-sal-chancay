@@ -1,6 +1,7 @@
 // Presentación de cierre de una operación: PowerPoint (editable), HTML autónomo y video.
 // Todo se genera en el navegador a partir del tablero de la operación.
 import { logoBase64 } from './excel.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 const AZUL = '#1F4E79', AZUL2 = '#2E75B6', NARANJA = '#E07B24', VERDE = '#1D7A4F', GRIS = '#5E6B7C', CLARO = '#F4F6F9';
 const SERIE = ['#1F5FA8', '#E07B24', '#2A9D8F', '#8E5BB5', '#D1495B', '#6C8A1F', '#B08900', '#4F6D8F'];
@@ -39,17 +40,19 @@ function graficoPNG(config, w = 1600, h = 760) {
 /** Arma el contenido de las diapositivas a partir de GET /operaciones/:id/tablero. */
 export function construirDiapositivas(d, fotos = []) {
   const op = d.operacion, t = d.totales, e = d.embarque;
-  const rd = d.reportes_despacho.filter((r) => r.tn_total !== null), ra = d.reportes_acopio.filter((r) => r.tn_total !== null);
+  // Pisco: sin despacho (sólo recepción en el Puerto TPP Paracas)
+  const SE = sede(), DS = SE.despacho, O = SE.origenCorto, P = SE.puertoCorto;
+  const rd = !DS ? [] : d.reportes_despacho.filter((r) => r.tn_total !== null), ra = d.reportes_acopio.filter((r) => r.tn_total !== null);
   const n = Math.max(rd.length, ra.length);
   const graf = {};
   if (n) {
     graf.avance = graficoPNG({ type: 'line', data: { labels: Array.from({ length: n }, (_, i) => `R${i + 1}`), datasets: [
-      { label: 'Despacho (Huacho)', data: rd.map((r) => r.tn_total), borderColor: SERIE[0], backgroundColor: SERIE[0], borderWidth: 4, pointRadius: 6 },
-      { label: 'Acopio (CSPCP)', data: ra.map((r) => r.tn_total), borderColor: SERIE[1], backgroundColor: SERIE[1], borderWidth: 4, pointRadius: 6 },
+      ...(DS ? [{ label: `Despacho (${O})`, data: rd.map((r) => r.tn_total), borderColor: SERIE[0], backgroundColor: SERIE[0], borderWidth: 4, pointRadius: 6 }] : []),
+      { label: `Acopio (${P})`, data: ra.map((r) => r.tn_total), borderColor: SERIE[1], backgroundColor: SERIE[1], borderWidth: 4, pointRadius: 6 },
       { label: 'Programado', data: Array(n).fill(t.tn_programadas), borderColor: '#94a3b8', borderDash: [10, 8], pointRadius: 0, borderWidth: 3 }] },
     options: { scales: { y: { beginAtZero: true } } } });
   }
-  const jd = d.jornadas.despacho, dias = [...new Set(jd.map((x) => x.fecha))];
+  const jd = DS ? d.jornadas.despacho : d.jornadas.acopio, dias = [...new Set(jd.map((x) => x.fecha))];
   const J = ['23:00 - 07:00', '07:00 - 16:00', '16:00 - 23:00'];
   if (dias.length) {
     graf.jornadas = graficoPNG({ type: 'bar', data: { labels: dias.map(fecha), datasets: J.map((j, i) => ({ label: j, backgroundColor: SERIE[i], data: dias.map((f) => jd.find((x) => x.fecha === f && x.jornada === j)?.tn || 0) })) },
@@ -57,7 +60,7 @@ export function construirDiapositivas(d, fotos = []) {
   }
   const tr = d.transportistas.filter((x) => x.viajes_realizados).sort((a, b) => b.tn_final - a.tn_final);
   if (tr.length) {
-    graf.transportistas = graficoPNG({ type: 'bar', data: { labels: tr.map((x) => x.nombre_comercial), datasets: [{ label: 'TN final CSPCP', data: tr.map((x) => x.tn_final), backgroundColor: SERIE[0], borderRadius: 6 }] },
+    graf.transportistas = graficoPNG({ type: 'bar', data: { labels: tr.map((x) => x.nombre_comercial), datasets: [{ label: `TN final ${P}`, data: tr.map((x) => x.tn_final), backgroundColor: SERIE[0], borderRadius: 6 }] },
       options: { indexAxis: 'y', plugins: { legend: { display: false } } } }, 800, 700);
   }
   if (d.tiempos.length) {
@@ -69,21 +72,25 @@ export function construirDiapositivas(d, fotos = []) {
   S.push({ tipo: 'portada', titulo: 'INFORME DE OPERACIÓN', sub: `${op.nave} · ORDEN ${op.orden}`,
     lineas: [op.cliente, `${op.producto || 'SAL A GRANEL'} · ${op.punto_salida || ''} → ${op.punto_llegada || ''}`, `Acopio: ${fecha(d.resumen?.inicio_acopio)} al ${fecha(d.resumen?.fin_acopio)}`, op.dam ? `DAM ${op.dam}` : ''].filter(Boolean) });
   S.push({ tipo: 'kpis', titulo: 'Resumen de la operación', kpis: [
-    ['TN programadas', n2(t.tn_programadas)], ['TN despachadas (Huacho)', n2(t.tn_despacho)], ['TN acopiadas (CSPCP)', n2(t.tn_acopio)],
+    ['TN programadas', n2(t.tn_programadas)], ...(DS ? [[`TN despachadas (${O})`, n2(t.tn_despacho)]] : []), [`TN acopiadas (${P})`, n2(t.tn_acopio)],
     ['TN embarcadas', n2(t.tn_embarque)], ['Draft SGS', n2(t.tn_draft_sgs)], ['Viajes', n0(t.viajes)],
-    ['Unidades activas', n0(t.unidades_activas)], ['Prom. TN por unidad', n2(t.peso_prom_unidad)], ['Atención en puerto (prom.)', `${hm(t.tiempo_prom_min)} h`]] });
-  if (graf.avance) S.push({ tipo: 'grafico', titulo: 'Avance acumulado por reporte', sub: 'TN despachadas vs. acopiadas frente a lo programado', img: graf.avance });
-  if (graf.jornadas) S.push({ tipo: 'grafico', titulo: 'Despacho por día y jornada', sub: 'TN despachadas en planta Huacho', img: graf.jornadas });
+    ['Unidades activas', n0(t.unidades_activas)], ['Prom. TN por unidad', n2(t.peso_prom_unidad)], ['Atención en puerto (prom.)', `${hm(t.tiempo_prom_min)} h`]].concat(DS ? [] : [['Reportes de acopio', n0(ra.length)]]) });
+  if (graf.avance) S.push({ tipo: 'grafico', titulo: 'Avance acumulado por reporte', sub: DS ? 'TN despachadas vs. acopiadas frente a lo programado' : `TN acopiadas en ${SE.puerto} frente a lo programado`, img: graf.avance });
+  if (graf.jornadas) S.push({ tipo: 'grafico', titulo: DS ? 'Despacho por día y jornada' : 'Recepción por día y jornada', sub: DS ? `TN despachadas en planta ${O}` : `TN recibidas en ${SE.puerto}`, img: graf.jornadas });
   if (tr.length) {
     S.push({ tipo: 'tabla', titulo: 'Participación de transportistas', img: graf.transportistas,
-      cols: ['Transportista', 'Viajes', 'TN Huacho', 'TN CSPCP', '%'], alin: ['l', 'r', 'r', 'r', 'r'],
-      filas: tr.map((x) => [x.nombre_comercial, n0(x.viajes_realizados), n2(x.tn_despacho), n2(x.tn_final), pct(x.tn_final / totTr)]),
-      total: ['TOTAL', n0(tr.reduce((s, x) => s + x.viajes_realizados, 0)), n2(tr.reduce((s, x) => s + x.tn_despacho, 0)), n2(totTr), '100,0 %'] });
+      ...(DS ? {
+        cols: ['Transportista', 'Viajes', `TN ${O}`, `TN ${P}`, '%'], alin: ['l', 'r', 'r', 'r', 'r'],
+        filas: tr.map((x) => [x.nombre_comercial, n0(x.viajes_realizados), n2(x.tn_despacho), n2(x.tn_final), pct(x.tn_final / totTr)]),
+        total: ['TOTAL', n0(tr.reduce((s, x) => s + x.viajes_realizados, 0)), n2(tr.reduce((s, x) => s + x.tn_despacho, 0)), n2(totTr), '100,0 %'] } : {
+        cols: ['Transportista', 'Viajes', `TN ${P}`, '%'], alin: ['l', 'r', 'r', 'r'],
+        filas: tr.map((x) => [x.nombre_comercial, n0(x.viajes_realizados), n2(x.tn_final), pct(x.tn_final / totTr)]),
+        total: ['TOTAL', n0(tr.reduce((s, x) => s + x.viajes_realizados, 0)), n2(totTr), '100,0 %'] }) });
   }
   if (graf.tiempos) S.push({ tipo: 'grafico', titulo: 'Tiempo de atención en puerto', sub: 'Viajes por rango de tiempo y día', img: graf.tiempos });
   S.push({ tipo: 'tabla', titulo: 'Balance de la operación', cols: ['Concepto', 'TN'], alin: ['l', 'r'], filas: [
-    ['Cantidad despachada en planta (Huacho)', n2(t.tn_despacho)], ['Cantidad rechazada / devuelta', n2(t.tn_devueltas)], ['Cantidad acopiada en puerto (CSPCP)', n2(t.tn_acopio)],
-    ['Diferencia peso puerto − planta', n2(t.diferencia_acopio_despacho)], ['Cantidad embarcada', n2(t.tn_embarque)], ['Diferencia embarque − acopio', n2(t.dif_embarque_acopio)],
+    ...(DS ? [[`Cantidad despachada en planta (${O})`, n2(t.tn_despacho)]] : [['Cantidad programada', n2(t.tn_programadas)]]), ['Cantidad rechazada / devuelta', n2(t.tn_devueltas)], [`Cantidad acopiada en puerto (${P})`, n2(t.tn_acopio)],
+    ...(DS ? [['Diferencia peso puerto − planta', n2(t.diferencia_acopio_despacho)]] : []), ['Cantidad embarcada', n2(t.tn_embarque)], ['Diferencia embarque − acopio', n2(t.dif_embarque_acopio)],
     ['Cantidad embarcada según draft SGS', n2(t.tn_draft_sgs)], ['Diferencia draft SGS − embarque', n2(t.dif_draft_embarque)]] });
   const etapas = e.etapas.filter((x) => x.inicio || x.fin);
   if (etapas.length || e.reportes.length) {

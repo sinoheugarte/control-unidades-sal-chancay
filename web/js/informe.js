@@ -2,6 +2,7 @@
 // PDF, PowerPoint (también para importar en Canva) y video animado con música.
 // Todo se genera en el navegador a partir del tablero de la operación.
 import { logoBase64 } from './excel.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 const W = 1920, H = 1080;
 const C = { bg1: '#050b18', bg2: '#0b1e3f', txt: '#f1f5f9', mut: '#94a3b8', card: 'rgba(255,255,255,0.06)', borde: 'rgba(255,255,255,0.12)',
@@ -81,8 +82,8 @@ function graficos(A) {
   const g = {};
   const n = Math.max(A.rdp.length, A.ra.length);
   if (n) g.avance = grafico({ type: 'line', data: { labels: Array.from({ length: n }, (_, i) => `R${i + 1}`), datasets: [
-    { label: 'Despacho Huacho', data: A.rdp.map((r) => r.tn_total), borderColor: C.azul, backgroundColor: 'rgba(59,130,246,0.18)', fill: true, borderWidth: 5, pointRadius: 7, tension: 0.35 },
-    { label: 'Acopio CSPCP', data: A.ra.map((r) => r.tn_total), borderColor: C.naranja, backgroundColor: 'rgba(251,146,60,0.12)', fill: true, borderWidth: 5, pointRadius: 7, tension: 0.35 },
+    ...(!sede().despacho ? [] : [{ label: `Despacho ${sede().origenCorto}`, data: A.rdp.map((r) => r.tn_total), borderColor: C.azul, backgroundColor: 'rgba(59,130,246,0.18)', fill: true, borderWidth: 5, pointRadius: 7, tension: 0.35 }]),
+    { label: `Acopio ${sede().puertoCorto}`, data: A.ra.map((r) => r.tn_total), borderColor: C.naranja, backgroundColor: 'rgba(251,146,60,0.12)', fill: true, borderWidth: 5, pointRadius: 7, tension: 0.35 },
     { label: 'Programado', data: Array(n).fill(A.t.tn_programadas), borderColor: '#94a3b8', borderDash: [12, 10], pointRadius: 0, borderWidth: 3 }] },
   options: { scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } } }, 1100, 620);
   const J = ['23:00 - 07:00', '07:00 - 16:00', '16:00 - 23:00'], dias = [...new Set(A.ja.map((x) => x.fecha))];
@@ -185,7 +186,7 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
       txt(ctx, 'INFORME DE OPERACIÓN', 110, 420, { size: 34, peso: 800, color: C.cian, alpha: fase(p, 0.1, 0.35) });
       txt(ctx, `${op.nave}`, 110 - (1 - fase(p, 0.15, 0.45)) * 60, 540, { size: 120, peso: 900, alpha: fase(p, 0.15, 0.45), max: W - 220 });
       txt(ctx, `ORDEN ${op.orden} · ${op.cliente || ''}`, 110, 615, { size: 40, peso: 700, color: '#bae6fd', alpha: fase(p, 0.25, 0.5), max: W - 220 });
-      txt(ctx, `${op.producto || 'SAL A GRANEL'} · ${op.punto_salida || 'Salinas Huacho'} → ${op.punto_llegada || 'Puerto CSPCP'}`, 110, 675, { size: 28, peso: 500, color: C.mut, alpha: fase(p, 0.3, 0.55), max: W - 220 });
+      txt(ctx, `${op.producto || 'SAL A GRANEL'} · ${op.punto_salida || sede().origen} → ${op.punto_llegada || sede().puerto}`, 110, 675, { size: 28, peso: 500, color: C.mut, alpha: fase(p, 0.3, 0.55), max: W - 220 });
       const b = fase(p, 0.4, 0.75);
       tarjeta(ctx, 110, 750, 1700, 200, { acento: C.cian, alpha: b });
       const xs = [160, 590, 890, 1170];
@@ -221,7 +222,7 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
       if (f.desc) txt(ctx, f.desc, bx + ancho / 2, y + h + 62, { size: 34, peso: 700, align: 'center', max: ancho, alpha: fase(p, 0.35 + k * 0.12, 0.7 + k * 0.12) });
     });
   } else if (s.id === 'cifras') {
-    const it = [['TN programadas', t.tn_programadas, n3, 'meta de la operación', C.azul], ['TN despachadas', t.tn_despacho, n3, 'planta Huacho', C.cian],
+    const it = [['TN programadas', t.tn_programadas, n3, 'meta de la operación', C.azul], sede().despacho ? ['TN despachadas', t.tn_despacho, n3, `planta ${sede().origenCorto}`, C.cian] : ['TN restantes', Math.max(0, t.tn_rest_acopio || 0), n3, `por recibir en ${sede().puertoCorto}`, C.cian],
       ['TN acopiadas', t.tn_acopio, n3, `${n1((A.cumpl || 0) * 100)} % de la meta`, C.verde], ['TN embarcadas', t.tn_embarque || 0, n3, 'a la nave', C.violeta],
       ['Viajes', t.viajes, n0, `${n0(t.unidades_activas)} unidades`, C.naranja], ['Días de operación', A.dias || 0, n0, `${fecha(A.ini)} – ${fecha(A.fin)}`, C.rosa]];
     const w = (AW - 2 * 40) / 3;
@@ -236,7 +237,7 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
     txt(ctx, `${n1(c * 100 * a)} %`, cx, cy + 30, { size: 110, peso: 900, align: 'center' });
     txt(ctx, 'de la meta acopiada', cx, cy + 90, { size: 28, peso: 600, color: C.mut, align: 'center' });
     const bx = X + 820, bw = AW - 820;
-    [['Despacho en planta', t.tn_despacho, C.azul], ['Acopio en puerto', t.tn_acopio, C.verde], ['Embarque a la nave', t.tn_embarque || 0, C.violeta]].forEach(([l, v, col], k) => {
+    [sede().despacho ? ['Despacho en planta', t.tn_despacho, C.azul] : ['Programado', t.tn_programadas, C.azul], ['Acopio en puerto', t.tn_acopio, C.verde], ['Embarque a la nave', t.tn_embarque || 0, C.violeta]].forEach(([l, v, col], k) => {
       const y = Y + 40 + k * 200; const fr = t.tn_programadas ? v / t.tn_programadas : 0;
       txt(ctx, l, bx, y, { size: 32, peso: 700, alpha: fase(p, 0.1 + k * 0.1, 0.4 + k * 0.1) });
       txt(ctx, `${n3(v)} TN · ${n1(fr * 100)} %`, bx + bw, y, { size: 30, peso: 700, color: col, align: 'right', alpha: fase(p, 0.1 + k * 0.1, 0.4 + k * 0.1) });
@@ -245,7 +246,7 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
   } else if (s.id === 'avance') {
     tarjeta(ctx, X, Y, 1180, 660); revelar(ctx, G.avance, X + 40, Y + 20, 1100, 620, p);
     const x2 = X + 1220, w2 = AW - 1220;
-    [['Ritmo acopio', `${n0(A.tphA)} TN/h`, C.naranja], ['Ritmo despacho', `${n0(A.tphD)} TN/h`, C.azul], ['Reportes de avance', `${A.ra.length || A.rdp.length}`, C.cian]].forEach(([l, v, col], k) => {
+    [['Ritmo acopio', `${n0(A.tphA)} TN/h`, C.naranja], sede().despacho ? ['Ritmo despacho', `${n0(A.tphD)} TN/h`, C.azul] : ['Viajes por hora', n1(A.vph), C.azul], ['Reportes de avance', `${A.ra.length || A.rdp.length}`, C.cian]].forEach(([l, v, col], k) => {
       const a = fase(p, 0.3 + k * 0.1, 0.6 + k * 0.1); tarjeta(ctx, x2, Y + k * 225, w2, 205, { acento: col, alpha: a });
       txt(ctx, l.toUpperCase(), x2 + 32, Y + k * 225 + 70, { size: 22, peso: 800, color: C.mut, alpha: a }); txt(ctx, v, x2 + 32, Y + k * 225 + 155, { size: 56, peso: 800, alpha: a, max: w2 - 60 });
     });
@@ -285,12 +286,12 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
     A.R.forEach((r, k) => { txt(ctx, r, x2 + 40, Y + 390 + k * 90, { size: 30, peso: 700, color: [C.verde, C.ambar, C.rojo][k], alpha: a });
       txt(ctx, `${n0(A.tt[r])} viajes · ${n1(((A.tt[r] || 0) / (A.tt.total || 1)) * 100)} %`, x2 + w2 - 40, Y + 390 + k * 90, { size: 30, peso: 700, align: 'right', alpha: a }); });
   } else if (s.id === 'balance') {
-    const it = [['Despachado en planta', t.tn_despacho, C.azul], ['Acopiado en puerto', t.tn_acopio, C.verde], ['Embarcado', t.tn_embarque, C.violeta], ['Draft SGS', t.tn_draft_sgs, C.naranja]];
+    const it = [sede().despacho ? ['Despachado en planta', t.tn_despacho, C.azul] : ['Programado', t.tn_programadas, C.azul], ['Acopiado en puerto', t.tn_acopio, C.verde], ['Embarcado', t.tn_embarque, C.violeta], ['Draft SGS', t.tn_draft_sgs, C.naranja]];
     const max = Math.max(1, ...it.map((x) => x[1] || 0));
     it.forEach(([l, v, col], k) => { const y = Y + 10 + k * 100, a = fase(p, 0.05 + k * 0.08, 0.35 + k * 0.08);
       txt(ctx, l, X, y + 40, { size: 32, peso: 700, alpha: a }); barra(ctx, X + 420, y + 12, 900, 40, (v || 0) / max, col, p, 0.1 + k * 0.08);
       txt(ctx, v == null ? '—' : `${n3(v)} TN`, AW + X, y + 44, { size: 32, peso: 800, align: 'right', alpha: a }); });
-    const d = [['Dif. puerto − planta', t.diferencia_acopio_despacho], ['Dif. embarque − acopio', t.dif_embarque_acopio], ['Dif. draft − embarque', t.dif_draft_embarque], ['Rechazado / devuelto', t.tn_devueltas]];
+    const d = [sede().despacho ? ['Dif. puerto − planta', t.diferencia_acopio_despacho] : ['Restan acopiar', Math.max(0, t.tn_rest_acopio || 0)], ['Dif. embarque − acopio', t.dif_embarque_acopio], ['Dif. draft − embarque', t.dif_draft_embarque], ['Rechazado / devuelto', t.tn_devueltas]];
     const w = (AW - 3 * 30) / 4;
     d.forEach(([l, v], k) => kpi(ctx, X + k * (w + 30), Y + 430, w, 215, l, v == null ? '—' : v, n3, 'TN', [C.cian, C.violeta, C.naranja, C.rojo][k], p, 0.4 + k * 0.06));
   } else if (s.id === 'hallazgos') {

@@ -75,6 +75,30 @@ export function formData(form) {
  * Diálogo modal con formulario. onSubmit(data) puede lanzar error para mantenerlo abierto.
  * Devuelve el elemento <dialog>.
  */
+/**
+ * Ingreso rápido con el teclado: Enter pasa al siguiente campo visible del formulario (como Tab) y, en el último,
+ * lo envía. Las casillas, botones y áreas de texto conservan su comportamiento normal.
+ */
+export function enterAvanza(form) {
+  if (!form || form.dataset.enter) return;
+  form.dataset.enter = '1';
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement) || ['radio', 'submit', 'button', 'file'].includes(t.type)) return;
+    // Las casillas no entran en la secuencia (se marcan con espacio o clic); Enter sobre una de ellas también avanza
+    const campos = [...form.querySelectorAll('input, select, textarea, button[type=submit]')]
+      .filter((x) => x === t || (!x.disabled && !['hidden', 'checkbox', 'radio'].includes(x.type) && !x.readOnly && x.tabIndex >= 0 && x.getClientRects().length));
+    const i = campos.indexOf(t);
+    if (i < 0) return;
+    e.preventDefault();
+    const sig = campos[i + 1];
+    if (!sig || sig.type === 'submit') { form.requestSubmit(); return; }
+    sig.focus();
+    if (sig instanceof HTMLInputElement && ['text', 'search', 'number', 'tel', ''].includes(sig.type)) sig.select?.();
+  });
+}
+
 export function modal({ title, body, submitText = 'Guardar', onSubmit, wide = false, onOpen }) {
   const dlg = document.createElement('dialog');
   if (wide) dlg.style.width = 'min(1000px, calc(100vw - 32px))';
@@ -85,6 +109,7 @@ export function modal({ title, body, submitText = 'Guardar', onSubmit, wide = fa
   </form>`;
   document.body.appendChild(dlg);
   const form = dlg.querySelector('form');
+  if (onSubmit) enterAvanza(form);
   const close = () => { dlg.close(); dlg.remove(); };
   dlg.addEventListener('cancel', () => dlg.remove());
   $$('[data-close]', dlg).forEach((b) => b.addEventListener('click', close));

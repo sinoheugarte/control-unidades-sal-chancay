@@ -1,5 +1,6 @@
 // Portal del transportista: sólo ve y descarga sus propios viajes y unidades.
 import { state, api, esc, num, fecha, fechaHora, statusPill, $, tabla, descargar, modal, toast } from './core.js?v=__V__';
+import { SEDES, sedeId, setSede } from './sede.js?v=__V__';
 
 let opPortal = null;
 async function cabecera(view, titulo) {
@@ -25,12 +26,17 @@ export async function vPortal(view, ctx) {
   const vs = [...v.viajes].sort((a, b) => a.nro - b.nro);
   const sum = (k) => vs.reduce((s, x) => s + (Number(x[k]) || 0), 0);
   const op = v.operacion;
+  // Sede de la operación publicada (Pisco: sólo recepción en el Puerto TPP Paracas)
+  const SE = SEDES[v.sede] || SEDES.chancay, D = SE.despacho;
+  // Las descargas (Excel / PDF) usan las columnas de la sede de esta operación
+  if (SEDES[v.sede] && sedeId() !== v.sede) setSede(v.sede);
+  const tnPuerto = vs.filter((x) => x.status === 'DESCARGADO').reduce((s, x) => s + (Number(x.peso_destino_calc) || 0), 0);
   c.body.innerHTML = `
     <div class="kpis">
       <div class="kpi"><div class="l">Viajes</div><div class="v">${num(vs.length, 0)}</div></div>
-      <div class="kpi"><div class="l">TN despachadas (Huacho)</div><div class="v">${num(sum('peso_origen'))}</div></div>
-      <div class="kpi"><div class="l">TN recibidas (CSPCP)</div><div class="v">${num(vs.filter((x) => x.status === 'DESCARGADO').reduce((s, x) => s + (Number(x.peso_destino_calc) || 0), 0))}</div><div class="s">sólo viajes descargados</div></div>
-      <div class="kpi"><div class="l">Por descargar</div><div class="v">${num(vs.filter((x) => x.status === 'FALTA DESCARGAR').length, 0)}</div></div>
+      ${D ? `<div class="kpi"><div class="l">TN despachadas (${esc(SE.origenCorto)})</div><div class="v">${num(sum('peso_origen'))}</div></div>` : ''}
+      <div class="kpi"><div class="l">TN recibidas (${esc(SE.puertoCorto)})</div><div class="v">${num(tnPuerto)}</div><div class="s">sólo viajes descargados</div></div>
+      ${D ? `<div class="kpi"><div class="l">Por descargar</div><div class="v">${num(vs.filter((x) => x.status === 'FALTA DESCARGAR').length, 0)}</div></div>` : ''}
       <div class="kpi"><div class="l">Unidades</div><div class="v">${num(new Set(vs.map((x) => x.placa)).size, 0)}</div><div class="s">${v.unidades.length} en lista</div></div>
     </div>
     ${confirmacionHtml(v)}
@@ -38,20 +44,26 @@ export async function vPortal(view, ctx) {
       <div class="card-h"><div><h3>REPORTE DE SERVICIO TRANSPORTE</h3>
         <div class="muted small">${esc(op.nave)} · Orden ${esc(op.orden)} · ${esc(op.cliente || '')} · ${esc(op.punto_salida || '')} → ${esc(op.punto_llegada || '')} · DAM ${esc(op.dam || '—')}</div></div>
         <div class="btns"><button class="btn" id="b-xls">Descargar Excel</button><button class="btn primary" id="b-pdf">Descargar PDF</button></div></div>
-      ${tabla([
+      ${tabla(D ? [
         { t: 'Día despacho', f: (x) => fecha(x.fecha_despacho) }, { t: 'Jornada despacho', k: 'jornada_despacho' }, { t: 'Nro. viaje', k: 'nro' },
         { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Placa', f: (x) => `<strong>${esc(x.placa)}</strong>` }, { t: 'Guía R.', k: 'guia' },
         { t: 'Peso x unid Huacho', k: 'peso_origen', n: 1 }, { t: 'Ticket CSPCP', k: 'ticket' }, { t: 'Peso x unid CSPCP', k: 'peso_destino_calc', n: 1 },
         { t: 'Status', f: (x) => statusPill(x.status) },
-      ], vs, { empty: 'Sin viajes en esta operación', foot: ['Total', '', num(vs.length, 0), '', '', '', num(sum('peso_origen')), '', num(sum('peso_destino_calc')), ''] })}
+      ] : [
+        { t: 'Día recepción', f: (x) => fecha(x.fecha_recepcion) }, { t: 'Jornada recepción', k: 'jornada_recepcion' }, { t: 'Nro. viaje', k: 'nro' },
+        { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Placa', f: (x) => `<strong>${esc(x.placa)}</strong>` }, { t: `Guía R. ${SE.origenCorto}`, k: 'guia' },
+        { t: `Ticket ${SE.puertoCorto}`, k: 'ticket' }, { t: `Peso x unid ${SE.puertoCorto}`, k: 'peso_destino_calc', n: 1 },
+        { t: 'Status', f: (x) => statusPill(x.status) },
+      ], vs, { empty: 'Sin viajes en esta operación', foot: D ? ['Total', '', num(vs.length, 0), '', '', '', num(sum('peso_origen')), '', num(sum('peso_destino_calc')), '']
+        : ['Total', '', num(vs.length, 0), '', '', '', '', num(sum('peso_destino_calc')), ''] })}
     </div>`;
   $('#b-xls').onclick = () => descargar(`/api/portal/op/${opPortal}/exportar/reporte-xlsx`);
   $('#b-pdf').onclick = () => descargar(`/api/portal/op/${opPortal}/exportar/reporte-pdf`);
   $('#b-confirmar')?.addEventListener('click', () => modal({
     title: 'Confirmar reporte', submitText: 'Confirmar',
     body: `<p style="margin-top:0">Confirma que el reporte de <strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong> es conforme:
-      <strong>${num(vs.length, 0)} viajes</strong>, <strong>${num(sum('peso_origen'))} TN</strong> despachadas (Huacho) y
-      <strong>${num(vs.filter((x) => x.status === 'DESCARGADO').reduce((s, x) => s + (Number(x.peso_destino_calc) || 0), 0))} TN</strong> recibidas en CSPCP. Quedará registrado con su usuario, la fecha y la hora.</p>
+      <strong>${num(vs.length, 0)} viajes</strong>${D ? `, <strong>${num(sum('peso_origen'))} TN</strong> despachadas (${esc(SE.origenCorto)})` : ''} y
+      <strong>${num(tnPuerto)} TN</strong> recibidas en ${esc(SE.puertoCorto)}. Quedará registrado con su usuario, la fecha y la hora.</p>
       <div class="form"><label class="full">Observación (opcional)<textarea name="observacion" rows="2"></textarea></label></div>`,
     onSubmit: async (d) => { await api(`/portal/op/${opPortal}/confirmar`, { method: 'POST', body: d }); toast('Reporte confirmado. Gracias.'); ctx.rerender(); },
   }));
@@ -60,7 +72,7 @@ export async function vPortal(view, ctx) {
 /** Estado de la confirmación del reporte en el portal. */
 function confirmacionHtml(v) {
   const c = v.mi_confirmacion || (v.confirmacion ? { en: v.confirmacion.en, nombre: v.confirmacion.por } : null);
-  if (c) return `<div class="alert ok">Reporte confirmado${c.nombre ? ` por ${esc(c.nombre)}` : ''}${c.en ? ` el ${fechaHora(c.en)}` : ''}${c.viajes != null ? ` (${num(c.viajes, 0)} viajes · ${num(c.tn_cspcp)} TN CSPCP)` : ''}.</div>`;
+  if (c) return `<div class="alert ok">Reporte confirmado${c.nombre ? ` por ${esc(c.nombre)}` : ''}${c.en ? ` el ${fechaHora(c.en)}` : ''}${c.viajes != null ? ` (${num(c.viajes, 0)} viajes · ${num(c.tn_cspcp)} TN ${esc((SEDES[v.sede] || SEDES.chancay).puertoCorto)})` : ''}.</div>`;
   if (!v.viajes.length) return '';
   return `<div class="alert" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
     <div>Revise sus viajes y, si está conforme, confirme el reporte de esta operación.</div>

@@ -1,6 +1,7 @@
 // Importación y exportación de Excel en el navegador (ExcelJS).
 // Trabaja sobre objetos en memoria: D = datos de una operación, T = maestro de transportistas.
 import * as C from './calc.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 const XL = () => window.ExcelJS;
 
@@ -639,7 +640,7 @@ export function importarLibro(wb, T, usuario) {
 /* ---------------- exportación ---------------- */
 // Columnas VISIBLES de la hoja DETALLE TRANSPORTE del libro original (la columna oculta REDONDEO X TN DEV
 // no se muestra: la app la calcula internamente para el TN final por transportista).
-export const COLS_DETALLE = [
+const COLS_DETALLE_CHANCAY = [
   ['DIA DESPACHO', 'fecha_despacho', 12, 'f'], ['JORNADA DESPACHO', 'jornada_despacho', 14], ['NRO. VIAJE', 'nro', 8, 'i'],
   ['TRANSPORTE', 'transportista_nombre', 17], ['PLACA', 'placa', 9], ['GUIA R. HUACHO', 'guia', 18],
   ['PESO TN X UNID HUACHO', 'peso_origen', 11, 'n'], ['DIA RECEPCION', 'fecha_recepcion', 12, 'f'], ['JORNADA RECEPCION', 'jornada_recepcion', 14],
@@ -651,11 +652,36 @@ export const COLS_DETALLE = [
 ];
 // Columnas VISIBLES de las hojas por transportista (TOLVEROS, RIAR, ...).
 // En el libro original DIA RECEPCION y JORNADA RECEPCION (columnas I-J) están ocultas, por eso no se incluyen.
-export const COLS_TRANSP = [
+const COLS_TRANSP_CHANCAY = [
   ['DIA DESPACHO', 'fecha_despacho', 13, 'f'], ['JORNADA DESPACHO', 'jornada_despacho', 15], ['NRO. VIAJE', 'nro', 10, 'i'],
   ['TRANSPORTE', 'transportista_nombre', 18], ['PLACA', 'placa', 10], ['GUIA R.', 'guia', 19], ['PESO X UNID HUACHO', 'peso_origen', 14, 'n'],
   ['TICKET CSPCP', 'ticket', 15], ['PESO X UNID CSPCP', 'peso_destino_calc', 14, 'n'],
 ];
+
+// Pisco (sólo REPORTE PARACAS): las columnas del reporte del Puerto TPP Paracas, sin datos de despacho en Otuma.
+const COLS_DETALLE_PISCO = [
+  ['DIA RECEPCION', 'fecha_recepcion', 12, 'f'], ['JORNADA RECEPCION', 'jornada_recepcion', 14], ['NRO. VIAJE', 'nro', 8, 'i'],
+  ['TRANSPORTE', 'transportista_nombre', 17], ['PLACA', 'placa', 9], ['GUIA R. OTUMA', 'guia', 18],
+  ['TICKET PUERTO PARACAS', 'ticket', 15], ['PESO TN X UNID PUERTO PARACAS', 'peso_destino_calc', 12, 'n'],
+  ['CANT. ACUM.TN', 'acumulado', 11, 'n'], ['CANT. REST. TN', 'restante', 11, 'n'], ['TIPO DE VIAJE', 'tipo', 13],
+  ['HORA INGRESO PUERTO PARACAS', 'ingreso_en', 17, 'dt'], ['HORA SALIDA PUERTO PARACAS', 'salida_en', 17, 'dt'],
+  ['TIEMPO', 'tiempo_min', 9, 'h'], ['RANGO', 'rango', 15], ['# REPORTE ACOPIO', 'rep_acopio_calc', 10, 'i'],
+  ['VIAJE X UNIDAD', 'vuelta', 9, 'i'], ['CONTEO', 'conteo', 8, 'i'], ['STATUS', 'status', 16],
+];
+const COLS_TRANSP_PISCO = [
+  ['DIA RECEPCION', 'fecha_recepcion', 13, 'f'], ['JORNADA RECEPCION', 'jornada_recepcion', 15], ['NRO. VIAJE', 'nro', 10, 'i'],
+  ['TRANSPORTE', 'transportista_nombre', 18], ['PLACA', 'placa', 10], ['GUIA R. OTUMA', 'guia', 19],
+  ['TICKET PARACAS', 'ticket', 15], ['PESO X UNID PARACAS', 'peso_destino_calc', 14, 'n'],
+];
+/** Columnas del DETALLE TRANSPORTE y de las hojas por transportista según la sede activa. */
+export const colsDetalle = () => (sede().despacho ? COLS_DETALLE_CHANCAY : COLS_DETALLE_PISCO);
+export const colsTransp = () => (sede().despacho ? COLS_TRANSP_CHANCAY : COLS_TRANSP_PISCO);
+/** Fila de totales alineada con las columnas: N° de viajes bajo NRO. VIAJE, tickets bajo TICKET y sumas de pesos. */
+export function totalesCols(cols, vs, etiqueta = 'TOTAL') {
+  const SUMA = ['peso_origen', 'peso_destino_calc', 'diferencia'];
+  return cols.map(([, k], i) => (i === 0 ? etiqueta : k === 'nro' ? vs.length : k === 'ticket' ? vs.filter((v) => v.ticket).length
+    : SUMA.includes(k) ? rd(vs.reduce((s, v) => s + (Number(v[k]) || 0), 0)) : null));
+}
 
 /** Valor de celda: fechas como fecha de Excel, tiempos como h:mm:ss, números como número. */
 export function valorCelda(v, k, tipo) {
@@ -721,10 +747,11 @@ export async function exportarDetalle(op, viajes, tot) {
   ws.getCell('C2').font = { bold: true, size: 14, color: { argb: AZUL } };
   ws.getCell('C3').value = `DETALLE TRANSPORTE — ${op.nave} / ORDEN ${op.orden}`;
   ws.getCell('C3').font = { bold: true, size: 11 };
+  const COLS_DETALLE = colsDetalle();
   const res = [
-    ['K', '# VIAJES', tot.viajes, '0'], ['K', 'TN DESPACHO', tot.tn_despacho, FMT.n], ['K', 'PESO PROM.', tot.peso_prom_unidad, FMT.n],
+    ['K', '# VIAJES', tot.viajes, '0'], sede().despacho ? ['K', 'TN DESPACHO', tot.tn_despacho, FMT.n] : ['K', 'TN RESTANTES', tot.tn_rest_acopio, FMT.n], ['K', 'PESO PROM.', tot.peso_prom_unidad, FMT.n],
     ['N', 'TN PROG.', tot.tn_programadas, FMT.n], ['N', 'TN ACOPIO', tot.tn_acopio, FMT.n], ['N', 'TN DEVUELTAS', tot.tn_devueltas, FMT.n],
-    ['Q', 'TN TOTAL', tot.tn_total_transportadas, FMT.n], ['Q', 'TN EN TRÁNSITO', tot.tn_transito, FMT.n], ['Q', 'VIAJES PENDIENTES', tot.viajes_pendientes, '0'],
+    ['Q', 'TN TOTAL', tot.tn_total_transportadas, FMT.n], ...(sede().despacho ? [['Q', 'TN EN TRÁNSITO', tot.tn_transito, FMT.n], ['Q', 'VIAJES PENDIENTES', tot.viajes_pendientes, '0']] : []),
   ];
   res.forEach(([col, l, v, f], i) => {
     const r = 1 + (i % 3) + 1;
@@ -735,10 +762,9 @@ export async function exportarDetalle(op, viajes, tot) {
   cabecera(ws.getRow(6));
   COLS_DETALLE.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; });
   filasDatos(ws, COLS_DETALLE, viajes, 1);
-  const t = ws.addRow(['TOTAL', null, viajes.length, null, null, null, suma(viajes, 'peso_origen'), null, null, viajes.filter((v) => v.ticket).length,
-    suma(viajes, 'peso_destino_calc'), suma(viajes, 'diferencia')]);
+  const t = ws.addRow(totalesCols(COLS_DETALLE, viajes));
   t.font = { bold: true, size: 9 };
-  [7, 11, 12].forEach((c) => { t.getCell(c).numFmt = FMT.n; });
+  COLS_DETALLE.forEach(([, , , f], i) => { if (f === 'n') t.getCell(i + 1).numFmt = FMT.n; });
   ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + viajes.length, column: COLS_DETALLE.length } };
   return blob(wb);
 }
@@ -748,6 +774,7 @@ async function hojaTransportista(wb, op, t, viajes) {
   const nombre = String(t.nombre_comercial || 'TRANSPORTISTA').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
   const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 11 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
   ws.getColumn(1).width = 2;
+  const COLS_TRANSP = colsTransp(), SE = sede();
   COLS_TRANSP.forEach((c, i) => { ws.getColumn(i + 2).width = c[2]; });
   ws.getColumn(11).width = 3; ws.getColumn(12).width = 11; ws.getColumn(13).width = 30;
   const logo = await logoBase64();
@@ -764,7 +791,7 @@ async function hojaTransportista(wb, op, t, viajes) {
     [6, 'PRODUCTO:', op.producto, 'DAM:', op.dam],
     [7, 'FECHA INICIO:', op.fecha_inicio ? new Date(C.toMs(op.fecha_inicio)) : null, 'REFERENCIA:', op.referencia],
     [8, 'PUNTO SALIDA:', op.punto_salida, 'TOTAL VIAJES:', viajes.length],
-    [9, 'PUNTO LLEGADA:', op.punto_llegada, 'TOTAL PESO TM HUACHO:', suma(viajes, 'peso_origen')],
+    [9, 'PUNTO LLEGADA:', op.punto_llegada, SE.despacho ? `TOTAL PESO TM ${SE.ORIGEN}:` : 'TOTAL GUÍAS:', SE.despacho ? suma(viajes, 'peso_origen') : viajes.filter((v) => v.guia).length],
     [10, 'EMPRESA DE TRANSPORTE:', t.razon_social, 'RUC', t.ruc],
   ];
   for (const [r, l1, v1, l2, v2] of info) {
@@ -773,9 +800,9 @@ async function hojaTransportista(wb, op, t, viajes) {
     if (v1 instanceof Date) ws.getCell(`D${r}`).numFmt = /[ T]\d{2}:\d{2}/.test(String(op.fecha_inicio)) && !/[ T]00:00/.test(String(op.fecha_inicio)) ? 'dd/mm/yyyy hh:mm' : FMT.f;
     ws.getCell(`G${r}`).value = l2; ws.getCell(`G${r}`).font = { bold: true, size: 9 };
     ws.getCell(`H${r}`).value = v2 ?? ''; ws.getCell(`H${r}`).font = { size: 9 };
-    if (typeof v2 === 'number' && r === 9) ws.getCell(`H${r}`).numFmt = FMT.n;
+    if (typeof v2 === 'number' && r === 9 && SE.despacho) ws.getCell(`H${r}`).numFmt = FMT.n;
   }
-  ws.getCell('I9').value = 'TOTAL PESO TM CSPCP:'; ws.getCell('I9').font = { bold: true, size: 9 };
+  ws.getCell('I9').value = `TOTAL PESO TM ${SE.PUERTO}:`; ws.getCell('I9').font = { bold: true, size: 9 };
   ws.getCell('J9').value = suma(viajes, 'peso_destino_calc'); ws.getCell('J9').numFmt = FMT.n;
   ws.getCell('I10').value = t.nombre_comercial; ws.getCell('I10').font = { bold: true, size: 9 };
   // Contacto (columna N-O como en el libro)
@@ -791,10 +818,11 @@ async function hojaTransportista(wb, op, t, viajes) {
   const orden = [...viajes].sort((a, b) => a.nro - b.nro);
   filasDatos(ws, COLS_TRANSP, orden, 2);
   autoFiltro(ws, 11, 2, COLS_TRANSP.length + 1, 11 + orden.length);
-  const tr = ws.addRow([null, 'Total', null, orden.length, null, null, null, suma(orden, 'peso_origen'), null, suma(orden, 'peso_destino_calc')]);
+  const tc = totalesCols(COLS_TRANSP, orden, 'Total').map((x, i) => (COLS_TRANSP[i][1] === 'ticket' ? null : x));
+  const tr = ws.addRow([null, ...tc]);
   tr.font = { bold: true, size: 9 };
-  tr.getCell(8).numFmt = FMT.n; tr.getCell(10).numFmt = FMT.n;
-  for (let c = 2; c <= 10; c++) tr.getCell(c).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+  COLS_TRANSP.forEach(([, , , f], i) => { if (f === 'n') tr.getCell(i + 2).numFmt = FMT.n; });
+  for (let c = 2; c <= COLS_TRANSP.length + 1; c++) tr.getCell(c).border = { top: { style: 'thin' }, bottom: { style: 'double' } };
   const f = tr.number + 2;
   ws.getCell(`B${f}`).value = '** CONFORMIDAD ACEPTADA **'; ws.getCell(`B${f}`).font = { bold: true };
   ws.getCell(`B${f + 1}`).value = 'FECHA:';
@@ -854,18 +882,25 @@ export async function exportarUnidades(op, t, unidades) {
  * transportistas. Las hojas ocultas (p. ej. RESUMEN) no se importan.
  */
 /* ---------------- RESUMEN ANUAL ---------------- */
-export const COLS_RESUMEN_T = [
+const COLS_RESUMEN_T_CH = [
   ['RAZON SOCIAL', 'razon_social', 36], ['RUC', 'ruc', 13], ['UNIDADES SOLICITADAS', 'unidades_solicitadas', 12, 'i'], ['TN PROM. X UNIDAD', 'tn_prom_unidad', 10, 't'],
   ['VIAJES APROX.', 'viajes_aprox', 10, 'i'], ['TOTAL APROX. TN', 'tn_aprox', 11, 't'], ['VIAJES REALIZADOS', 'viajes_realizados', 11, 'i'],
   ['TOTAL FINAL TN HUACHO', 'tn_huacho', 13, 't'], ['TOTAL FINAL TN CSPCP', 'tn_cspcp', 13, 't'], ['OBSERVACION', 'observacion', 26],
 ];
+/** Cuadro de transportistas del resumen anual: Pisco sólo tiene TN del puerto (TPP Paracas). */
+export const colsResumenT = () => (sede().despacho ? COLS_RESUMEN_T_CH
+  : COLS_RESUMEN_T_CH.filter(([, k]) => k !== 'tn_huacho').map((c) => (c[1] === 'tn_cspcp' ? [`TOTAL FINAL TN ${sede().PUERTO}`, ...c.slice(1)] : c)));
+/** Fila TOTAL del cuadro de transportistas alineada con sus columnas. */
+export const totalResumenT = (cols, filas) => cols.map(([, k]) => (k === 'razon_social' ? 'TOTAL' : k === 'ruc' ? filas.filter((x) => x.ruc).length
+  : k === 'tn_prom_unidad' ? '-' : k === 'observacion' ? '' : rd(filas.reduce((a, x) => a + (Number(x[k]) || 0), 0))));
 /** Libro como "RESUMEN DE OPERACIONES ACOPIO DE SAL … <AÑO>": hoja RESUMEN + una hoja por nave. */
 export async function exportarResumenAnual(anio, ops, { soloTabla = false } = {}) {
   const wb = new (XL().Workbook)();
+  const COLS_RESUMEN_T = colsResumenT();
   // Hoja RESUMEN igual al libro: desde B4, columnas N° · NAVE · FECHA INICIO ACOPIO · FECHA FINAL ACOPIO · TN SAL ACOPIADA
   const ws = wb.addWorksheet('RESUMEN', { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
   ws.getColumn(1).width = 3; [6, 34, 20, 20, 18].forEach((w, i) => { ws.getColumn(i + 2).width = w; });
-  ws.getCell('B2').value = `RESUMEN DE OPERACIONES ACOPIO DE SAL CHANCAY ${anio}`;
+  ws.getCell('B2').value = `RESUMEN DE OPERACIONES ACOPIO DE SAL ${sede().nombre.toUpperCase()} ${anio}`;
   ws.getCell('B2').font = { bold: true, size: 12, color: { argb: AZUL } };
   ws.getRow(4).values = [null, 'N°', 'NAVE', 'FECHA INICIO ACOPIO', 'FECHA FINAL ACOPIO', 'TN SAL ACOPIADA'];
   cabecera(ws.getRow(4));
@@ -898,9 +933,9 @@ export async function exportarResumenAnual(anio, ops, { soloTabla = false } = {}
       COLS_RESUMEN_T.forEach(([, , , tp], i) => { const c = row.getCell(i + 2); c.border = borde; c.font = { size: 9 }; if (FMT[tp]) c.numFmt = FMT[tp]; });
     }
     autoFiltro(h, 4, 2, COLS_RESUMEN_T.length + 1, 4 + o.filas.length);
-    const s = (k) => rd(o.filas.reduce((a, x) => a + (Number(x[k]) || 0), 0));
-    const tr = h.addRow([null, 'TOTAL ', o.filas.filter((x) => x.ruc).length, s('unidades_solicitadas'), '-', s('viajes_aprox'), s('tn_aprox'), s('viajes_realizados'), s('tn_huacho'), s('tn_cspcp')]);
-    tr.font = { bold: true, size: 9 }; [8, 9, 10].forEach((c) => { tr.getCell(c).numFmt = FMT.t; }); [4, 6, 7].forEach((c) => { tr.getCell(c).numFmt = '#,##0'; }); tr.getCell(5).alignment = { horizontal: 'right' };
+    const tr = h.addRow([null, ...totalResumenT(COLS_RESUMEN_T, o.filas)]);
+    tr.font = { bold: true, size: 9 };
+    COLS_RESUMEN_T.forEach(([, k, , tp], i) => { const c = tr.getCell(i + 2); if (tp === 't') c.numFmt = FMT.t; else if (tp === 'i') c.numFmt = '#,##0'; if (k === 'tn_prom_unidad') c.alignment = { horizontal: 'right' }; });
   }
   return blob(wb);
 }

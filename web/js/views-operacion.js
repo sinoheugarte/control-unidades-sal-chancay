@@ -1,13 +1,16 @@
 import {
   state, api, esc, num, pct, fecha, fechaHora, minutos, toInputDT, ahoraInput, hoyInput, normPlaca,
-  statusPill, rangoPill, toast, $, modal, confirmar, tabla, sinOperacion, puedeEscribir, esAdmin, chart, colores, descargar, fichas, jornadaPill, imprimir } from './core.js?v=__V__';
+  statusPill, rangoPill, toast, $, modal, enterAvanza, confirmar, tabla, sinOperacion, puedeEscribir, esAdmin, chart, colores, descargar, fichas, jornadaPill, imprimir } from './core.js?v=__V__';
 import { turnoDe } from './calc.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 
 /* =================== TABLERO =================== */
 export async function vTablero(view) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
   const d = await api(`/operaciones/${state.opId}/tablero`);
   const { operacion: op, totales: t, embarque: e } = d;
+  // Pisco no tiene proceso de despacho: sólo recepción en el puerto (acopio) y embarque
+  const SE = sede(), D = SE.despacho;
   const kpi = (l, v, s = '', barra) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}
     ${barra !== undefined ? `<div class="bar ${barra >= 1 ? 'ok' : ''}"><i style="width:${Math.min(100, barra * 100)}%"></i></div>` : ''}</div>`;
   // Viajes de cada avance: realizados (despacho) o descargados (acopio) y restantes frente a los viajes estimados
@@ -19,7 +22,8 @@ export async function vTablero(view) {
   // Despacho: TN que faltan despachar ÷ TN por unidad. Acopio: los viajes en tránsito (ya despachados y aún sin
   // descargar) más los que faltan despachar, porque cada uno de ellos también debe llegar al puerto.
   const restDespacho = t.tn_rest_despacho > 0.0005 ? Math.ceil(t.tn_rest_despacho / tnUnidad - 1e-9) : 0;
-  const viajesResta = (k) => (k === 'despacho' ? restDespacho : restDespacho + (t.viajes_pendientes || 0));
+  const viajesResta = (k) => (k === 'despacho' ? restDespacho : D ? restDespacho + (t.viajes_pendientes || 0)
+    : t.tn_rest_acopio > 0.0005 ? Math.ceil(t.tn_rest_acopio / tnUnidad - 1e-9) : 0);
   view.innerHTML = `
     <div class="card"><div class="card-h"><div><h2>${esc(op.nave)} · Orden ${esc(op.orden)}</h2>
       <div class="muted small">${esc(op.cliente || '')} · ${esc(op.producto || '')} · ${esc(op.punto_salida || '')} → ${esc(op.punto_llegada || '')}
@@ -36,39 +40,44 @@ export async function vTablero(view) {
     </div>
     <div class="kpis">
       ${kpi('TN programadas', num(t.tn_programadas), `${num(d.preacopio.acopio.viajes_total, 0)} viajes estimados`)}
-      ${kpi('TN despachadas', num(t.tn_despacho), `${pctAv(t.pct_despacho)} · restan ${num(Math.max(0, t.tn_rest_despacho))}`, t.pct_despacho)}
-      ${kpi('TN acopiadas (puerto)', num(t.tn_acopio), `${pctAv(t.pct_acopio)} · restan ${num(Math.max(0, t.tn_rest_acopio))}`, t.pct_acopio)}
-      ${kpi('En tránsito', num(t.tn_transito), `${t.viajes_pendientes} viajes por descargar`)}
-      ${kpi('Viajes', num(t.viajes, 0), `${t.viajes_descargados} descargados · ${t.viajes_devueltos} devueltos`)}
+      ${D ? kpi('TN despachadas', num(t.tn_despacho), `${pctAv(t.pct_despacho)} · restan ${num(Math.max(0, t.tn_rest_despacho))}`, t.pct_despacho) : ''}
+      ${kpi(D ? 'TN acopiadas (puerto)' : `TN recibidas (${esc(SE.puertoCorto)})`, num(t.tn_acopio), `${pctAv(t.pct_acopio)} · restan ${num(Math.max(0, t.tn_rest_acopio))}`, t.pct_acopio)}
+      ${D ? kpi('En tránsito', num(t.tn_transito), `${t.viajes_pendientes} viajes por descargar`) : kpi('Viajes restantes', num(viajesResta('acopio'), 0), `a ${num(tnUnidad)} TN por unidad`)}
+      ${kpi('Viajes', num(t.viajes, 0), D ? `${t.viajes_descargados} descargados · ${t.viajes_devueltos} devueltos` : `${t.viajes_descargados} recibidos · ${t.viajes_devueltos} devueltos`)}
       ${kpi('Unidades activas', num(t.unidades_activas, 0), `${d.unidades_en_lista} en lista · mín. requerido ${d.preacopio.unidades_necesarias}`)}
-      ${kpi('Prom. TN / unidad', num(t.peso_prom_unidad), `Dif. puerto − planta: ${num(t.diferencia_acopio_despacho)} TN`)}
+      ${kpi('Prom. TN / unidad', num(t.peso_prom_unidad), D ? `Dif. puerto − planta: ${num(t.diferencia_acopio_despacho)} TN` : `peso en ${esc(SE.puertoCorto)} · ${num(t.viajes_descargados, 0)} viajes`)}
       ${kpi('Atención en puerto', minutos(t.tiempo_prom_min), 'tiempo promedio (h:mm)')}
       ${kpi('TN embarcadas', num(t.tn_embarque), e.tn_programadas ? `${pct((t.tn_embarque || 0) / e.tn_programadas)} de ${num(e.tn_programadas)}` : '', e.tn_programadas ? (t.tn_embarque || 0) / e.tn_programadas : undefined)}
     </div>
     <div class="grid g2">
-      ${['despacho', 'acopio'].map((k) => `<div class="card dona-card"><div class="card-h"><h3>Avance de ${k === 'despacho' ? 'despacho' : 'acopio'}</h3>
-        <span class="muted small">${k === 'despacho' ? 'TN despachadas en planta vs. programadas' : 'TN acopiadas en puerto vs. pendientes en CSPCP'}</span></div>
+      ${(D ? ['despacho', 'acopio'] : ['acopio']).map((k) => `<div class="card dona-card"><div class="card-h"><h3>Avance de ${k === 'despacho' ? 'despacho' : 'acopio'}</h3>
+        <span class="muted small">${k === 'despacho' ? 'TN despachadas en planta vs. programadas' : D ? `TN acopiadas en puerto vs. pendientes en ${esc(SE.puertoCorto)}` : `TN recibidas en ${esc(SE.puerto)} vs. programadas`}</span></div>
         <div class="dona"><div class="chart-box dona-box"><canvas id="ch-dona-${k}"></canvas></div>
           <div class="dona-centro"><b>${pctAv(k === 'despacho' ? t.pct_despacho : t.pct_acopio)}</b><span>${k === 'despacho' ? 'despachado' : 'acopiado'}</span></div></div>
         <div class="dona-ley">
           <div><i style="--c:var(--${k === 'despacho' ? 'c1' : 'c3'})"></i><span>TN ${k === 'despacho' ? 'despachadas' : 'acopiadas'}</span><b>${num(k === 'despacho' ? t.tn_despacho : t.tn_acopio)}</b><small>${pctAv(k === 'despacho' ? t.pct_despacho : t.pct_acopio)}</small>
-            <em>${num(viajesHechos(k), 0)} viajes ${k === 'despacho' ? 'realizados' : 'descargados'}</em></div>
+            <em>${num(viajesHechos(k), 0)} viajes ${k === 'despacho' ? 'realizados' : D ? 'descargados' : 'recibidos'}</em></div>
           <div><i style="--c:var(--surface-3)"></i><span>TN restantes</span><b>${num(Math.max(0, k === 'despacho' ? t.tn_rest_despacho : t.tn_rest_acopio))}</b><small>${pctResta(k === 'despacho' ? t.pct_despacho : t.pct_acopio)}</small>
             <em>${num(viajesResta(k), 0)} viajes restantes</em></div>
         </div></div>`).join('')}
-    </div>
-    <div class="grid g2">
-      <div class="card"><div class="card-h"><h3>Avance acumulado por reporte</h3><span class="muted small">TN despacho vs acopio</span></div><div class="chart-box"><canvas id="ch-avance"></canvas></div></div>
-      <div class="card"><div class="card-h"><h3>TN por día y jornada</h3><span class="muted small">despacho en planta</span></div><div class="chart-box"><canvas id="ch-jornada"></canvas></div></div>
+    ${D ? '</div><div class="grid g2">' : ''}
+      <div class="card"><div class="card-h"><h3>Avance acumulado por reporte</h3><span class="muted small">${D ? 'TN despacho vs acopio' : 'TN acopio vs programado'}</span></div><div class="chart-box"><canvas id="ch-avance"></canvas></div></div>
+    ${D ? '' : '</div><div class="grid g2">'}
+      <div class="card"><div class="card-h"><h3>TN por día y jornada</h3><span class="muted small">${D ? 'despacho en planta' : `recepción en ${esc(SE.puertoCorto)}`}</span></div><div class="chart-box"><canvas id="ch-jornada"></canvas></div></div>
       <div class="card"><div class="card-h"><h3>Participación por transportista</h3><span class="muted small">TN entregadas en puerto</span></div><div class="chart-box"><canvas id="ch-transp"></canvas></div></div>
-      <div class="card"><div class="card-h"><h3>Tiempo de atención en puerto</h3><span class="muted small">viajes por rango y día</span></div><div class="chart-box"><canvas id="ch-tiempos"></canvas></div></div>
+      <div class="card" ${D ? '' : 'style="grid-column:1/-1"'}><div class="card-h"><h3>Tiempo de atención en puerto</h3><span class="muted small">viajes por rango y día</span></div><div class="chart-box"><canvas id="ch-tiempos"></canvas></div></div>
     </div>
     <div class="grid g57">
-      <div class="card"><div class="card-h"><h3>Balance de la operación</h3></div>${balance(t)}</div>
+      <div class="card"><div class="card-h"><h3>Balance de la operación</h3></div>${balance(t, D)}</div>
       <div class="card"><div class="card-h"><h3>Últimos viajes</h3><a href="#/viajes" class="btn sm">Ver todos</a></div>
-        ${tabla([
+        ${tabla(D ? [
           { t: 'N°', k: 'nro' }, { t: 'Placa', f: (v) => `<strong>${esc(v.placa)}</strong>` }, { t: 'Transporte', k: 'transportista_nombre' },
           { t: 'Salida planta', f: (v) => (v.despacho_en ? `${fecha(v.despacho_en).slice(0, 5)} ${String(v.despacho_en).slice(11, 16)}` : '—') }, { t: 'TN origen', k: 'peso_origen', n: 1 }, { t: 'TN destino', k: 'peso_destino', n: 1 },
+          { t: 'Status', f: (v) => statusPill(v.status) },
+        ] : [
+          { t: 'N°', k: 'nro' }, { t: 'Placa', f: (v) => `<strong>${esc(v.placa)}</strong>` }, { t: 'Transporte', k: 'transportista_nombre' },
+          { t: 'Guía', k: 'guia' }, { t: 'Ticket', k: 'ticket' },
+          { t: 'Salida puerto', f: (v) => (v.salida_en ? `${fecha(v.salida_en).slice(0, 5)} ${String(v.salida_en).slice(11, 16)}` : '—') }, { t: 'TN puerto', k: 'peso_destino', n: 1 },
           { t: 'Status', f: (v) => statusPill(v.status) },
         ], d.ultimos, { empty: 'Aún no hay viajes registrados' })}</div>
     </div>`;
@@ -94,14 +103,14 @@ export async function vTablero(view) {
     data: {
       labels: Array.from({ length: n }, (_, i) => `R${i + 1}`),
       datasets: [
-        { label: 'Despacho', data: rd.map((r) => r.tn_total), borderColor: c.serie[0], backgroundColor: c.serie[0], tension: .25 },
+        ...(D ? [{ label: 'Despacho', data: rd.map((r) => r.tn_total), borderColor: c.serie[0], backgroundColor: c.serie[0], tension: .25 }] : []),
         { label: 'Acopio', data: ra.map((r) => r.tn_total), borderColor: c.serie[1], backgroundColor: c.serie[1], tension: .25 },
         { label: 'Programado', data: Array(n).fill(t.tn_programadas), borderColor: c.texto, borderDash: [5, 4], pointRadius: 0, borderWidth: 1 },
       ],
     },
     options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
   });
-  const jd = d.jornadas.despacho;
+  const jd = D ? d.jornadas.despacho : d.jornadas.acopio;
   const dias = [...new Set(jd.map((x) => x.fecha))];
   const jorn = state.catalogos.jornadas;
   chart($('#ch-jornada'), {
@@ -117,7 +126,7 @@ export async function vTablero(view) {
   const tr = d.transportistas.filter((x) => x.tn_acopio > 0).sort((a, b) => b.tn_acopio - a.tn_acopio);
   const totTr = tr.reduce((a, x) => a + (x.tn_acopio || 0), 0);
   // Avance de despacho y de acopio (dona con el % al centro y leyenda abajo, como en el Excel)
-  [['despacho', t.tn_despacho, t.tn_rest_despacho, c.serie[0]], ['acopio', t.tn_acopio, t.tn_rest_acopio, c.serie[2]]].forEach(([k, hecho, resta, color]) => {
+  [...(D ? [['despacho', t.tn_despacho, t.tn_rest_despacho, c.serie[0]]] : []), ['acopio', t.tn_acopio, t.tn_rest_acopio, c.serie[2]]].forEach(([k, hecho, resta, color]) => {
     const css = getComputedStyle(document.documentElement);
     chart($(`#ch-dona-${k}`), {
       type: 'doughnut',
@@ -147,20 +156,20 @@ export async function vTablero(view) {
   });
 }
 
-function balance(t) {
-  const vs = [['Despachado (planta)', t.tn_despacho, '#2563eb'], ['Acopiado (puerto)', t.tn_acopio, '#10b981'], ['Embarcado', t.tn_embarque, '#8b5cf6'], ['Draft SGS', t.tn_draft_sgs, '#f97316']];
+function balance(t, D = true) {
+  const vs = [...(D ? [['Despachado (planta)', t.tn_despacho, '#2563eb']] : [['Programado', t.tn_programadas, '#2563eb']]), ['Acopiado (puerto)', t.tn_acopio, '#10b981'], ['Embarcado', t.tn_embarque, '#8b5cf6'], ['Draft SGS', t.tn_draft_sgs, '#f97316']];
   const max = Math.max(1, ...vs.map((x) => Number(x[1]) || 0));
   return `<div style="display:grid;gap:8px;margin-bottom:12px">${vs.map(([l, v, k]) => `<div style="display:grid;grid-template-columns:150px 1fr 110px;gap:10px;align-items:center;font-size:12.5px">
       <span class="muted" style="font-weight:650">${l}</span>
       <div class="bar" style="margin:0;height:10px;--k:${k}"><i style="width:${(((Number(v) || 0) / max) * 100).toFixed(1)}%"></i></div>
       <b class="num">${num(v)}</b></div>`).join('')}</div>
     ${fichas([
-      { l: 'Avance despacho', v: pct(t.pct_despacho), k: '#2563eb' },
+      ...(D ? [{ l: 'Avance despacho', v: pct(t.pct_despacho), k: '#2563eb' }] : []),
       { l: 'Avance acopio', v: pct(t.pct_acopio), k: '#10b981' },
-      { l: 'En tránsito', v: num(t.tn_transito), s: `${t.viajes_pendientes} viajes`, k: '#f59e0b' },
+      D ? { l: 'En tránsito', v: num(t.tn_transito), s: `${t.viajes_pendientes} viajes`, k: '#f59e0b' } : { l: 'Restan acopiar', v: num(Math.max(0, t.tn_rest_acopio)), k: '#f59e0b' },
       { l: 'Prom. TN / unidad', v: num(t.peso_prom_unidad), k: '#06b6d4' },
       { l: 'Rechazada / devuelta', v: num(t.tn_devueltas), k: '#ef4444' },
-      { l: 'Dif. puerto − planta', v: num(t.diferencia_acopio_despacho), s: 'viajes descargados', k: '#06b6d4' },
+      ...(D ? [{ l: 'Dif. puerto − planta', v: num(t.diferencia_acopio_despacho), s: 'viajes descargados', k: '#06b6d4' }] : []),
       { l: 'Dif. embarque − acopio', v: num(t.dif_embarque_acopio), k: '#8b5cf6' },
       { l: 'Dif. draft SGS − embarque', v: num(t.dif_draft_embarque), fuerte: true, k: '#f97316' },
     ], { min: 125 })}`;
@@ -171,14 +180,17 @@ let filtros = { q: '', t: '', s: '', f: '' };
 export async function vViajes(view, ctx) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
   const [viajes, transp] = await Promise.all([api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/transportistas`)]);
-  const fechas = [...new Set(viajes.map((v) => v.fecha_despacho))].sort();
+  const SE = sede(), D = SE.despacho;
+  // En Pisco el día de referencia es el de recepción en el puerto (no hay despacho registrado)
+  const diaDe = (v) => (D ? v.fecha_despacho : v.fecha_recepcion);
+  const fechas = [...new Set(viajes.map(diaDe))].filter(Boolean).sort();
   view.innerHTML = `<div class="kpis" id="kv"></div><div class="card">
     <div class="card-h">
       <div class="btns">
         <input id="q" type="search" placeholder="Buscar placa, guía o ticket…" style="width:240px" value="${esc(filtros.q)}" aria-label="Buscar">
         <select id="ft" aria-label="Transportista"><option value="">Todos los transportistas</option>${transp.map((t) => `<option value="${t.transportista_id}">${esc(t.nombre_comercial)}</option>`).join('')}</select>
         <select id="fs" aria-label="Status"><option value="">Todos los status</option>${state.catalogos.status.map((s) => `<option>${esc(s)}</option>`).join('')}</select>
-        <select id="ff" aria-label="Día de despacho"><option value="">Todos los días</option>${fechas.map((f) => `<option value="${f}">${fecha(f)}</option>`).join('')}</select>
+        <select id="ff" aria-label="${D ? 'Día de despacho' : 'Día de recepción'}"><option value="">Todos los días</option>${fechas.map((f) => `<option value="${f}">${fecha(f)}</option>`).join('')}</select>
       </div>
       <div class="btns">
         <button class="btn" id="b-exp">Excel</button>
@@ -192,20 +204,21 @@ export async function vViajes(view, ctx) {
   const pintar = () => {
     const q = filtros.q.toUpperCase();
     const fil = viajes.filter((v) => (!q || [v.placa, v.guia, v.ticket].some((x) => String(x || '').toUpperCase().includes(q)))
-      && (!filtros.t || String(v.transportista_id) === filtros.t) && (!filtros.s || v.status === filtros.s) && (!filtros.f || v.fecha_despacho === filtros.f));
+      && (!filtros.t || String(v.transportista_id) === filtros.t) && (!filtros.s || v.status === filtros.s) && (!filtros.f || diaDe(v) === filtros.f));
     const sum = (k) => fil.reduce((s, v) => s + (Number(v[k]) || 0), 0);
     // Indicadores de lo filtrado (se actualizan con los filtros)
     const desc = fil.filter((v) => v.status === 'DESCARGADO');
     const conT = fil.filter((v) => v.tiempo_min != null);
     $('#kv').innerHTML = `
       <div class="kpi"><div class="l">Viajes</div><div class="v">${num(fil.length, 0)}</div><div class="s">${fil.length === viajes.length ? 'toda la operación' : `de ${num(viajes.length, 0)} (filtrado)`}</div></div>
-      <div class="kpi"><div class="l">TN Huacho</div><div class="v">${num(sum('peso_origen'))}</div><div class="s">${num(fil.length ? sum('peso_origen') / fil.length : null)} por viaje</div></div>
-      <div class="kpi"><div class="l">TN CSPCP</div><div class="v">${num(desc.reduce((a, v) => a + (v.peso_destino_calc || 0), 0))}</div><div class="s">${desc.length} descargados</div></div>
-      <div class="kpi"><div class="l">Diferencia</div><div class="v">${num(sum('diferencia'))}</div><div class="s">Huacho − CSPCP</div></div>
-      <div class="kpi"><div class="l">Por descargar</div><div class="v">${num(fil.filter((v) => v.status === 'FALTA DESCARGAR').length, 0)}</div><div class="s">${fil.filter((v) => v.status === 'TN DEVUELTAS').length} devueltos</div></div>
+      ${D ? `<div class="kpi"><div class="l">TN ${esc(SE.origenCorto)}</div><div class="v">${num(sum('peso_origen'))}</div><div class="s">${num(fil.length ? sum('peso_origen') / fil.length : null)} por viaje</div></div>` : ''}
+      <div class="kpi"><div class="l">TN ${esc(SE.puertoCorto)}</div><div class="v">${num(desc.reduce((a, v) => a + (v.peso_destino_calc || 0), 0))}</div><div class="s">${desc.length} ${D ? 'descargados' : `recibidos · ${num(desc.length ? desc.reduce((a, v) => a + (v.peso_destino_calc || 0), 0) / desc.length : null)} por viaje`}</div></div>
+      ${D ? `<div class="kpi"><div class="l">Diferencia</div><div class="v">${num(sum('diferencia'))}</div><div class="s">${esc(SE.origenCorto)} − ${esc(SE.puertoCorto)}</div></div>` : ''}
+      ${D ? `<div class="kpi"><div class="l">Por descargar</div><div class="v">${num(fil.filter((v) => v.status === 'FALTA DESCARGAR').length, 0)}</div><div class="s">${fil.filter((v) => v.status === 'TN DEVUELTAS').length} devueltos</div></div>`
+        : `<div class="kpi"><div class="l">Devueltos</div><div class="v">${num(fil.filter((v) => v.status === 'TN DEVUELTAS').length, 0)}</div><div class="s">TN devueltas o rechazadas</div></div>`}
       <div class="kpi"><div class="l">Atención promedio</div><div class="v">${conT.length ? minutos(Math.round(conT.reduce((a, v) => a + v.tiempo_min, 0) / conT.length)) : '—'}</div><div class="s">en puerto (h:mm)</div></div>
       <div class="kpi"><div class="l">Unidades</div><div class="v">${num(new Set(fil.map((v) => v.placa)).size, 0)}</div><div class="s">${num(new Set(fil.map((v) => v.transportista_id)).size, 0)} transportistas</div></div>`;
-    $('#tbl').innerHTML = tabla([
+    $('#tbl').innerHTML = tabla(D ? [
       { t: 'Día despacho', f: (v) => fecha(v.fecha_despacho) }, { t: 'Jornada despacho', f: (v) => jornadaPill(v.jornada_despacho) }, { t: 'Nro. viaje', k: 'nro' },
       { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Placa', f: (v) => `<strong>${esc(v.placa)}</strong>` }, { t: 'Guía R. Huacho', k: 'guia' },
       { t: 'Peso TN x unid Huacho', k: 'peso_origen', n: 1 }, { t: 'Día recepción', f: (v) => fecha(v.fecha_recepcion) }, { t: 'Jornada recepción', f: (v) => jornadaPill(v.jornada_recepcion) },
@@ -216,9 +229,20 @@ export async function vViajes(view, ctx) {
       { t: '# Reporte despacho', k: 'rep_despacho_calc' }, { t: '# Reporte acopio', k: 'rep_acopio_calc' }, { t: 'Viaje x unidad', k: 'vuelta' },
       { t: 'Status', f: (v) => statusPill(v.status) },
       ...(puedeEscribir() ? [{ t: '', f: (v) => `<button class="btn sm" data-edit="${v.id}">Editar</button>` }] : []),
+    ] : [
+      // Pisco: las columnas del REPORTE PARACAS
+      { t: 'Día recepción', f: (v) => fecha(v.fecha_recepcion) }, { t: 'Jornada recepción', f: (v) => jornadaPill(v.jornada_recepcion) }, { t: 'Nro. viaje', k: 'nro' },
+      { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Placa', f: (v) => `<strong>${esc(v.placa)}</strong>` }, { t: `Guía R. ${SE.origenCorto}`, k: 'guia' },
+      { t: `Ticket puerto ${SE.PUERTO.toLowerCase().replace(/^./, (c) => c.toUpperCase())}`, k: 'ticket' }, { t: `Peso TN x unid ${SE.puertoCorto}`, k: 'peso_destino_calc', n: 1 },
+      { t: 'Cant. acum. TN', k: 'acumulado', n: 1 }, { t: 'Cant. rest. TN', k: 'restante', n: 1 }, { t: 'Tipo de viaje', k: 'tipo' },
+      { t: `Hora ingreso ${SE.puertoCorto}`, f: (v) => fechaHora(v.ingreso_en) }, { t: `Hora salida ${SE.puertoCorto}`, f: (v) => fechaHora(v.salida_en) },
+      { t: 'Tiempo', f: (v) => minutos(v.tiempo_min) }, { t: 'Rango', f: (v) => rangoPill(v.rango) },
+      { t: '# Reporte acopio', k: 'rep_acopio_calc' }, { t: 'Viaje x unidad', k: 'vuelta' }, { t: 'Status', f: (v) => statusPill(v.status) },
+      ...(puedeEscribir() ? [{ t: '', f: (v) => `<button class="btn sm" data-edit="${v.id}">Editar</button>` }] : []),
     ], fil, {
-      empty: viajes.length ? 'Ningún viaje coincide con el filtro' : 'Aún no hay viajes. Importe el REPORTE HUACHO o regístrelos.',
-      foot: [`${fil.length} viajes`, '', '', '', '', '', num(sum('peso_origen')), '', '', '', num(sum('peso_destino_calc')), num(sum('diferencia'))],
+      empty: viajes.length ? 'Ningún viaje coincide con el filtro' : `Aún no hay viajes. Importe el ${D ? SE.reporteOrigen : SE.reportePuerto} o regístrelos.`,
+      foot: D ? [`${fil.length} viajes`, '', '', '', '', '', num(sum('peso_origen')), '', '', '', num(sum('peso_destino_calc')), num(sum('diferencia'))]
+        : [`${fil.length} viajes`, '', '', '', '', '', '', num(sum('peso_destino_calc'))],
     });
   };
   pintar();
@@ -240,43 +264,100 @@ function optsTransp(transp, sel) {
 }
 const optsJornada = (sel) => `<option value="">Automática</option>${state.catalogos.jornadas.map((j) => `<option ${j === sel ? 'selected' : ''}>${j}</option>`).join('')}`;
 
-export function viajeModal(v, transp, done) {
+/** Empresas del registro de transportistas (maestro) para elegir en el ingreso manual. */
+const optsMaestro = (ts, sel) => `<option value="">— Seleccione la empresa —</option>${ts.map((t) => `<option value="${t.id}" ${Number(sel) === t.id ? 'selected' : ''}>${esc(t.nombre_comercial)}${t.razon_social && t.razon_social !== t.nombre_comercial ? ` · ${esc(t.razon_social)}` : ''}</option>`).join('')}`;
+/**
+ * Placa ↔ empresa: al escribir una placa de la lista de unidades se completa su empresa (registro de transportistas).
+ * Si la placa no está en la lista, se avisa y hay que elegir la empresa a mano.
+ */
+function enlazarPlaca(form, unidades, viajes, info) {
+  const sel = form.transportista_id;
+  const pintar = () => {
+    const p = normPlaca(form.placa.value); form.placa.value = p;
+    const u = unidades.find((x) => x.tracto === p || x.plataforma === p);
+    const previos = viajes.filter((v) => v.placa === p).length;
+    // Empresa: la de la lista de unidades; si la placa no está en la lista, la de su último viaje
+    const ultimo = viajes.filter((v) => v.placa === p && v.transportista_id).sort((a, b) => b.id - a.id)[0];
+    if (u?.transportista_id) sel.value = String(u.transportista_id);
+    else if (ultimo && !sel.value) sel.value = String(ultimo.transportista_id);
+    if (!info) return;
+    info.innerHTML = !p ? '' : u
+      ? `<span class="pill ok">En lista</span> ${esc(u.transportista_nombre || '')} · ${esc([u.ap_paterno, u.ap_materno, u.nombre1].filter(Boolean).join(' ') || 'sin conductor')} · Plataforma ${esc(u.plataforma || '—')} · ${previos} viajes previos`
+      : `<span class="pill warn">No está en la lista de unidades</span> ${ultimo ? `Empresa de su último viaje: ${esc(ultimo.transportista_nombre || '')}` : 'Seleccione la empresa del registro de transportistas'} · ${previos} viajes previos`;
+  };
+  form.placa.addEventListener('change', pintar);
+  pintar();
+}
+/** Aviso inmediato de guía o ticket ya registrados (el servidor también lo impide). */
+function avisarRepetidos(form, viajes, idActual) {
+  const ya = (k, val) => val && val !== '-' && viajes.find((x) => x.id !== idActual && String(x[k] || '').trim().toUpperCase() === val.trim().toUpperCase());
+  for (const k of ['guia', 'ticket']) {
+    const inp = form[k]; if (!inp) continue;
+    const chk = () => {
+      const d = ya(k, inp.value);
+      inp.setCustomValidity(d ? `${k === 'guia' ? 'La guía' : 'El ticket'} ${inp.value} ya está registrad${k === 'guia' ? 'a' : 'o'} (placa ${d.placa})` : '');
+      inp.classList.toggle('invalido', !!d);
+      if (d) inp.reportValidity();
+    };
+    inp.addEventListener('change', chk);
+  }
+  return () => ['guia', 'ticket'].some((k) => form[k] && ya(k, form[k].value));
+}
+
+export async function viajeModal(v, transp, done) {
   const nuevo = !v;
   v = v || {};
+  const SE = sede(), D = SE.despacho;
+  const [maestro, unidades, viajes] = await Promise.all([api('/transportistas'), api(`/operaciones/${state.opId}/unidades`), api(`/operaciones/${state.opId}/viajes`)]);
+  const placas = [...new Set([...unidades.map((u) => u.tracto), ...viajes.map((x) => x.placa)])].filter(Boolean).sort();
+  const cabecera = `<datalist id="dl-placas-m">${placas.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div class="form">
+      <label>Placa tracto *<input name="placa" required list="dl-placas-m" value="${esc(v.placa || '')}" autocomplete="off" style="text-transform:uppercase"></label>
+      <label>Empresa de transporte${D ? '' : ' *'}<select name="transportista_id">${optsMaestro(maestro, v.transportista_id)}</select></label>
+      <div class="full muted small" id="m-info"></div>
+    </div>`;
+  const recepcion = `
+      <label>${D ? 'Ticket' : `Ticket ${esc(SE.puertoCorto)}`} (use "-" si fue devuelto)${D ? '' : ' *'}<input name="ticket" value="${esc(v.ticket || '')}" autocomplete="off"></label>
+      <label>Peso TN ${D ? 'destino' : `x unid ${esc(SE.puertoCorto)}`}<input name="peso_destino" type="number" step="0.001" min="0" max="80" value="${v.peso_destino ?? ''}"></label>
+      <label>Fecha - Hora ingreso<input name="ingreso_en" type="datetime-local" value="${toInputDT(v.ingreso_en) || (nuevo && !D ? ahoraInput() : '')}"></label>
+      <label>Fecha - Hora salida<input name="salida_en" type="datetime-local" value="${toInputDT(v.salida_en)}"></label>
+      <label>Día recepción<input name="fecha_recepcion" type="date" value="${v.fecha_recepcion || ''}"></label>
+      <label>Jornada recepción<select name="jornada_recepcion">${optsJornada(v.jornada_recepcion)}</select></label>
+      <label># Reporte acopio<input name="rep_acopio" type="number" min="1" value="${v.rep_acopio ?? ''}" placeholder="Auto: ${esc(v.rep_acopio_calc ?? 'por horario')}"></label>
+      <label class="full">Observación<input name="observacion" value="${esc(v.observacion || '')}"></label>`;
   const dlg = modal({
     title: nuevo ? 'Nuevo viaje' : `Viaje N° ${v.nro} · ${v.placa}`,
     wide: true,
-    body: `<h3 style="margin-bottom:10px">Despacho en planta</h3>
+    body: D ? `${cabecera}<h3 style="margin:14px 0 10px">Despacho en planta</h3>
     <div class="form">
-      <label>Placa tracto *<input name="placa" required value="${esc(v.placa || '')}" autocomplete="off" style="text-transform:uppercase"></label>
-      <label>Transportista<select name="transportista_id">${optsTransp(transp, v.transportista_id)}</select></label>
-      <label>Guía de remisión<input name="guia" value="${esc(v.guia || '')}"></label>
-      <label>Peso TN origen<input name="peso_origen" type="number" step="0.01" min="0" max="80" value="${v.peso_origen ?? ''}"></label>
+      <label>Guía de remisión<input name="guia" value="${esc(v.guia || '')}" autocomplete="off"></label>
+      <label>Peso TN origen<input name="peso_origen" type="number" step="0.001" min="0" max="80" value="${v.peso_origen ?? ''}"></label>
       <label>Fecha-hora salida<input name="despacho_en" type="datetime-local" value="${toInputDT(v.despacho_en) || (nuevo ? ahoraInput() : '')}"></label>
       <label>Día despacho<input name="fecha_despacho" type="date" value="${v.fecha_despacho || (nuevo ? hoyInput() : '')}"></label>
       <label>Jornada despacho<select name="jornada_despacho">${optsJornada(v.jornada_despacho)}</select></label>
       <label># Reporte despacho<input name="rep_despacho" type="number" min="1" value="${v.rep_despacho ?? ''}" placeholder="Auto: ${esc(v.rep_despacho_calc ?? 'por horario')}"></label>
     </div>
     <h3 style="margin:18px 0 10px">Recepción en puerto</h3>
+    <div class="form">${recepcion}</div>
+    ${!nuevo && puedeEscribir() ? '<p style="margin-top:16px"><button type="button" class="btn danger sm" id="b-del">Eliminar viaje</button></p>' : ''}`
+      : `${cabecera}<h3 style="margin:14px 0 10px">Recepción en ${esc(SE.puerto)}</h3>
     <div class="form">
-      <label>Ticket (use "-" si fue devuelto)<input name="ticket" value="${esc(v.ticket || '')}"></label>
-      <label>Peso TN destino<input name="peso_destino" type="number" step="0.01" min="0" max="80" value="${v.peso_destino ?? ''}"></label>
-      <label>Fecha - Hora ingreso<input name="ingreso_en" type="datetime-local" value="${toInputDT(v.ingreso_en)}"></label>
-      <label>Fecha - Hora salida<input name="salida_en" type="datetime-local" value="${toInputDT(v.salida_en)}"></label>
-      <label>Día recepción<input name="fecha_recepcion" type="date" value="${v.fecha_recepcion || ''}"></label>
-      <label>Jornada recepción<select name="jornada_recepcion">${optsJornada(v.jornada_recepcion)}</select></label>
-      <label># Reporte acopio<input name="rep_acopio" type="number" min="1" value="${v.rep_acopio ?? ''}" placeholder="Auto: ${esc(v.rep_acopio_calc ?? 'por horario')}"></label>
-      <label class="full">Observación<input name="observacion" value="${esc(v.observacion || '')}"></label>
-    </div>
+      <label>Guía R. ${esc(SE.origenCorto)} *<input name="guia" value="${esc(v.guia || '')}" autocomplete="off"></label>
+      ${recepcion}</div>
+    <p class="muted small" style="margin-top:8px">Enter pasa al siguiente campo. La guía y el ticket no pueden repetirse.</p>
     ${!nuevo && puedeEscribir() ? '<p style="margin-top:16px"><button type="button" class="btn danger sm" id="b-del">Eliminar viaje</button></p>' : ''}`,
     onSubmit: async (d) => {
       d.placa = normPlaca(d.placa);
+      if (repetido()) throw new Error('La guía o el ticket ya están registrados en otro viaje');
       if (nuevo) await api(`/operaciones/${state.opId}/viajes`, { method: 'POST', body: d });
       else await api(`/viajes/${v.id}`, { method: 'PUT', body: d });
       toast(nuevo ? 'Viaje registrado' : 'Viaje actualizado');
       done();
     },
   });
+  const form = dlg.querySelector('form');
+  enlazarPlaca(form, unidades, viajes, $('#m-info', dlg));
+  const repetido = avisarRepetidos(form, viajes, v.id);
   $('#b-del', dlg)?.addEventListener('click', async () => {
     if (!(await confirmar(`¿Eliminar el viaje N° ${v.nro} (${v.placa})?`))) return;
     await api(`/viajes/${v.id}`, { method: 'DELETE' });
@@ -288,9 +369,10 @@ export function viajeModal(v, transp, done) {
 export async function vRegistro(view, ctx) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
   if (!puedeEscribir()) { view.innerHTML = '<div class="alert">Su usuario es de sólo lectura.</div>'; return; }
-  const [viajes, unidades, transp] = await Promise.all([
-    api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/unidades`), api(`/operaciones/${state.opId}/transportistas`),
+  const [viajes, unidades, transp, maestro] = await Promise.all([
+    api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/unidades`), api(`/operaciones/${state.opId}/transportistas`), api('/transportistas'),
   ]);
+  if (!sede().despacho) return registroRecepcion(view, ctx, viajes, unidades, maestro);
   const pend = viajes.filter((v) => v.status === 'FALTA DESCARGAR');
   const placas = [...new Set([...unidades.map((u) => u.tracto), ...viajes.map((v) => v.placa)])].sort();
   view.innerHTML = `
@@ -300,7 +382,7 @@ export async function vRegistro(view, ctx) {
     <div class="card"><div class="card-h"><h2>1 · Salida de planta (despacho)</h2></div>
       <form id="f-desp" class="form" autocomplete="off">
         <label>Placa tracto *<input name="placa" list="dl-placas" required style="text-transform:uppercase"></label>
-        <label>Transportista<select name="transportista_id">${optsTransp(transp)}</select></label>
+        <label>Empresa de transporte<select name="transportista_id">${optsMaestro(maestro)}</select></label>
         <label>Guía de remisión *<input name="guia" required></label>
         <label>Peso TN *<input name="peso_origen" type="number" step="0.01" min="0" max="80" required></label>
         <label>Fecha-hora salida *<input name="despacho_en" type="datetime-local" required value="${ahoraInput()}"></label>
@@ -340,16 +422,12 @@ export async function vRegistro(view, ctx) {
     for (const i of inp) { i.addEventListener('change', () => jornadaAuto(sel, inp)); i.addEventListener('input', () => jornadaAuto(sel, inp)); }
     jornadaAuto(sel, inp);
   }
-  fD.placa.addEventListener('change', () => {
-    const p = normPlaca(fD.placa.value); fD.placa.value = p;
-    const u = unidades.find((x) => x.tracto === p);
-    const vs = viajes.filter((v) => v.placa === p);
-    if (u?.transportista_id) fD.transportista_id.value = u.transportista_id;
-    $('#info-desp').textContent = u ? `${u.transportista_nombre || ''} · ${[u.ap_paterno, u.ap_materno, u.nombre1].filter(Boolean).join(' ')} · DNI ${u.dni || '—'} · Plataforma ${u.plataforma || '—'} · ${vs.length} viajes previos`
-      : p ? `Placa no registrada en la lista de unidades · ${vs.length} viajes previos` : '';
-  });
+  enlazarPlaca(fD, unidades, viajes, $('#info-desp'));
+  const repD = avisarRepetidos(fD, viajes), repR = avisarRepetidos(fR, viajes);
+  enterAvanza(fD); enterAvanza(fR);
   fD.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (repD()) return toast('La guía ya está registrada en otro viaje', true);
     const d = Object.fromEntries(new FormData(fD));
     d.placa = normPlaca(d.placa);
     try {
@@ -366,6 +444,7 @@ export async function vRegistro(view, ctx) {
   });
   fR.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (repR()) return toast('El ticket ya está registrado en otro viaje', true);
     const d = Object.fromEntries(new FormData(fR));
     d.placa = normPlaca(d.placa);
     if (fR.devuelto.checked) d.ticket = '-';
@@ -382,5 +461,65 @@ export async function vRegistro(view, ctx) {
     fR.ingreso_en.value = ahoraInput(); jornadaAuto(fR.jornada_recepcion, [fR.salida_en, fR.ingreso_en]);
     fR.ticket.focus();
     fR.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+}
+
+/* Registro rápido en Pisco: una sola etapa, la recepción en el Puerto TPP Paracas (con la guía de Otuma). */
+function registroRecepcion(view, ctx, viajes, unidades, maestro) {
+  const SE = sede();
+  const placas = [...new Set([...unidades.map((u) => u.tracto), ...viajes.map((v) => v.placa)])].filter(Boolean).sort();
+  const hoy = viajes.filter((v) => v.fecha_recepcion === turnoDe(ahoraInput().replace('T', ' ')).fecha);
+  const ult = [...viajes].sort((a, b) => b.id - a.id).slice(0, 12);
+  view.innerHTML = `
+  <datalist id="dl-placas">${placas.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+  <div class="card"><div class="card-h"><div><h2>Recepción en ${esc(SE.puerto)}</h2>
+      <p class="muted small" style="margin:4px 0 0">Unidades que llegan desde ${esc(SE.origen)}. Enter pasa al siguiente campo; en el último registra el viaje.
+      La guía y el ticket no se pueden repetir. La empresa se toma de la lista de unidades y del registro de transportistas.</p></div>
+      <span class="muted small">${num(viajes.length, 0)} viajes · ${num(hoy.length, 0)} en la jornada de hoy</span></div>
+    <form id="f-rec" class="form" autocomplete="off">
+      <label>Placa tracto *<input name="placa" list="dl-placas" required style="text-transform:uppercase"></label>
+      <label>Empresa de transporte *<select name="transportista_id" required>${optsMaestro(maestro)}</select></label>
+      <label>Guía R. ${esc(SE.origenCorto)} *<input name="guia" required></label>
+      <label>Ticket ${esc(SE.puertoCorto)} *<input name="ticket" required></label>
+      <label>Peso TN x unid ${esc(SE.puertoCorto)} *<input name="peso_destino" type="number" step="0.001" min="0" max="80"></label>
+      <label class="check" style="align-self:end"><input type="checkbox" name="devuelto"> Carga devuelta / no ingresó</label>
+      <label>Hora ingreso ${esc(SE.puertoCorto)} *<input name="ingreso_en" type="datetime-local" value="${ahoraInput()}"></label>
+      <label>Hora salida ${esc(SE.puertoCorto)}<input name="salida_en" type="datetime-local"></label>
+      <label>Jornada<select name="jornada_recepcion">${optsJornada()}</select></label>
+      <div class="full muted small" id="info-rec"></div>
+      <div class="full"><button class="btn primary">Registrar viaje</button></div>
+    </form></div>
+  <div class="card"><div class="card-h"><h2>Últimos viajes registrados</h2><a href="#/viajes" class="btn sm">Ver todos</a></div>
+    ${tabla([
+      { t: 'N°', k: 'nro' }, { t: 'Placa', f: (v) => `<strong>${esc(v.placa)}</strong>` }, { t: 'Transporte', k: 'transportista_nombre' },
+      { t: 'Guía', k: 'guia' }, { t: 'Ticket', k: 'ticket' }, { t: 'TN', k: 'peso_destino_calc', n: 1 },
+      { t: 'Ingreso', f: (v) => fechaHora(v.ingreso_en) }, { t: 'Salida', f: (v) => fechaHora(v.salida_en) }, { t: 'Vuelta', k: 'vuelta' },
+      { t: 'Status', f: (v) => statusPill(v.status) },
+    ], ult, { empty: 'Aún no hay viajes registrados' })}</div>`;
+  const f = $('#f-rec');
+  enlazarPlaca(f, unidades, viajes, $('#info-rec'));
+  const repetido = avisarRepetidos(f, viajes);
+  enterAvanza(f);
+  const jornadaAuto = () => { const t = turnoDe(String(f.salida_en.value || f.ingreso_en.value || '').replace('T', ' ')); f.jornada_recepcion.options[0].textContent = t.jornada ? `Automática: ${t.jornada}` : 'Automática'; };
+  for (const i of [f.ingreso_en, f.salida_en]) { i.addEventListener('change', jornadaAuto); i.addEventListener('input', jornadaAuto); }
+  jornadaAuto();
+  f.devuelto.addEventListener('change', () => { if (f.devuelto.checked) f.ticket.value = '-'; else if (f.ticket.value === '-') f.ticket.value = ''; f.peso_destino.required = !f.devuelto.checked; });
+  f.peso_destino.required = true;
+  f.placa.focus();
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    d.placa = normPlaca(d.placa);
+    if (f.devuelto.checked) d.ticket = '-';
+    if (!d.placa || !d.guia || !d.ticket) return toast('Placa, guía y ticket son obligatorios', true);
+    if (!d.transportista_id) return toast('Seleccione la empresa de transporte', true);
+    if (d.ticket !== '-' && !(Number(d.peso_destino) > 0)) return toast('Ingrese el peso del ticket', true);
+    if (repetido()) return toast('La guía o el ticket ya están registrados en otro viaje', true);
+    const btn = f.querySelector('button.primary'); btn.disabled = true;
+    try {
+      const v = await api(`/operaciones/${state.opId}/viajes`, { method: 'POST', body: d });
+      toast(`Viaje N° ${v.nro} registrado: ${v.placa} · guía ${v.guia} · ticket ${v.ticket} (vuelta ${v.vuelta})`);
+      ctx.rerender();
+    } catch (err) { toast(err.message, true); btn.disabled = false; }
   });
 }

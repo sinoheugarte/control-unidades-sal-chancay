@@ -26,7 +26,7 @@ async function opFile(id) {
 }
 function verificarDuplicado(I, o, idActual = null) {
   const d = I.operaciones.find((x) => x.id !== Number(idActual) && claveOp(x) === claveOp(o));
-  if (d) throw err(409, `Ya existe la operación ${String(o.nave).toUpperCase()} - ORDEN ${String(o.orden).toUpperCase()}. Selecciónela en el listado; para agregarle datos use Importar datos (REPORTE HUACHO / REPORTE CSPCP).`);
+  if (d) throw err(409, `Ya existe la operación ${String(o.nave).toUpperCase()} - ORDEN ${String(o.orden).toUpperCase()}. Selecciónela en el listado; para agregarle datos use Importar datos (${[sede().reporteOrigen, sede().reportePuerto].filter(Boolean).join(' / ')}).`);
 }
 /** Renombra el archivo de la operación en SharePoint si su nave/orden cambió (o si tiene un nombre antiguo). */
 async function asegurarNombreArchivo(id) {
@@ -290,6 +290,16 @@ function viajeDesdeBody(b, D) {
   const ingreso_en = C.normDT(b.ingreso_en);
   let transportista_id = N(b.transportista_id);
   if (!transportista_id && placa) transportista_id = D.unidades.find((u) => u.tracto === placa || u.plataforma === placa)?.transportista_id || null;
+  if (!sede().despacho) {
+    // Pisco: sólo recepción en el Puerto TPP Paracas (la guía de remisión viene de Salinas Otuma)
+    const salida_en = C.normDT(b.salida_en);
+    return {
+      transportista_id, placa, fecha_despacho: null, jornada_despacho: null, despacho_en: null, guia: S(b.guia), peso_origen: null,
+      fecha_recepcion: C.normDate(b.fecha_recepcion) || C.turnoDe(salida_en || ingreso_en).fecha,
+      jornada_recepcion: S(b.jornada_recepcion) || C.jornadaDe(salida_en || ingreso_en), ticket: S(b.ticket), peso_destino: N(b.peso_destino),
+      ingreso_en, salida_en, rep_despacho: null, rep_acopio: N(b.rep_acopio), observacion: S(b.observacion),
+    };
+  }
   return {
     // Día y jornada por turno: desde las 23:00 cuenta para el turno 23:00 - 07:00 del día siguiente
     transportista_id, placa, fecha_despacho: C.normDate(b.fecha_despacho) || C.turnoDe(despacho_en).fecha,
@@ -299,14 +309,28 @@ function viajeDesdeBody(b, D) {
     ingreso_en, salida_en: C.normDT(b.salida_en), rep_despacho: N(b.rep_despacho), rep_acopio: N(b.rep_acopio), observacion: S(b.observacion),
   };
 }
+// Ids del registro de transportistas (para validar la empresa de los viajes ingresados a mano)
+let I_TRANSP = new Set();
+async function cargarTransp() { I_TRANSP = new Set((await leer(INDICE)).transportistas.map((t) => t.id)); }
 function validarViaje(v, D, id) {
   if (!v.placa) return 'La placa es obligatoria';
-  if (!v.fecha_despacho) return 'La fecha de despacho es obligatoria';
+  if (sede().despacho && !v.fecha_despacho) return 'La fecha de despacho es obligatoria';
+  if (!sede().despacho) {
+    if (!v.guia) return `Ingrese la guía de remisión de ${sede().origen}`;
+    if (!v.ticket) return `Ingrese el ticket del ${sede().puerto} (use "-" si la carga fue devuelta)`;
+    if (!v.ingreso_en && !v.salida_en && !v.fecha_recepcion) return 'Ingrese la hora de ingreso o de salida del puerto';
+    if (!v.transportista_id) return 'Seleccione la empresa de transporte (la placa no está en la lista de unidades)';
+  }
   if (v.peso_origen !== null && (v.peso_origen < 0 || v.peso_origen > 80)) return 'Peso de origen fuera de rango (0 - 80 TN)';
   if (v.peso_destino !== null && (v.peso_destino < 0 || v.peso_destino > 80)) return 'Peso de destino fuera de rango (0 - 80 TN)';
   if (v.ticket && v.ticket !== '-' && v.peso_destino === null) return 'Ingrese el peso de destino del ticket';
   if (v.ingreso_en && v.salida_en && C.toMs(v.salida_en) < C.toMs(v.ingreso_en)) return 'La hora de salida es anterior a la de ingreso';
-  if (v.guia && D.viajes.some((x) => x.guia === v.guia && x.id !== id)) return 'Ya existe un viaje con esa guía de remisión';
+  const mismo = (a, b) => String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
+  const g = v.guia && D.viajes.find((x) => mismo(x.guia, v.guia) && x.id !== id);
+  if (g) return `La guía ${v.guia} ya está registrada (viaje de la placa ${g.placa}${g.ticket && g.ticket !== '-' ? `, ticket ${g.ticket}` : ''})`;
+  const t = v.ticket && v.ticket !== '-' && D.viajes.find((x) => mismo(x.ticket, v.ticket) && x.id !== id);
+  if (t) return `El ticket ${v.ticket} ya está registrado (viaje de la placa ${t.placa}${t.guia ? `, guía ${t.guia}` : ''})`;
+  if (v.transportista_id && !I_TRANSP.has(v.transportista_id)) return 'La empresa de transporte no está en el registro de transportistas';
   return null;
 }
 
@@ -400,6 +424,7 @@ ruta('GET', '/operaciones/:id/tablero', async ({ id }) => {
 ruta('GET', '/operaciones/:id/viajes', async ({ id }) => (await cargar(id)).viajes);
 ruta('POST', '/operaciones/:id/viajes', async ({ id }, b) => {
   ESCRIBE();
+  await cargarTransp();
   const vid = await mutarOp(id, (D) => {
     const v = viajeDesdeBody(b, D);
     const e = validarViaje(v, D, null); if (e) throw err(400, e);
@@ -414,6 +439,7 @@ ruta('POST', '/operaciones/:id/viajes', async ({ id }, b) => {
 });
 ruta('PUT', '/viajes/:vid', async ({ vid }, b) => {
   ESCRIBE();
+  await cargarTransp();
   await mutarOp(opActualId, (D) => {
     const cur = D.viajes.find((x) => x.id === Number(vid)); if (!cur) throw err(404, 'Viaje no encontrado');
     const v = viajeDesdeBody({ ...cur, ...b }, D);
@@ -440,6 +466,8 @@ ruta('POST', '/operaciones/:id/recepcion', async ({ id }, b) => {
   if (!t.placa || !t.ticket) throw err(400, 'Placa y ticket son obligatorios');
   if (t.ticket !== '-' && (t.peso === null || t.peso <= 0 || t.peso > 80)) throw err(400, 'Peso neto inválido');
   const vid = await mutarOp(id, (D) => {
+    const dup = t.ticket !== '-' && D.viajes.find((x) => String(x.ticket || '').trim().toUpperCase() === t.ticket.toUpperCase());
+    if (dup) throw err(409, `El ticket ${t.ticket} ya está registrado (viaje de la placa ${dup.placa}${dup.guia ? `, guía ${dup.guia}` : ''})`);
     const r = X.asignarTicket(D, t);
     if (!r) throw err(404, `La placa ${t.placa} no tiene viajes pendientes de descarga`);
     const jr = S(b.jornada_recepcion);
@@ -893,8 +921,8 @@ function correoHTML(op, res, enlaces, urlApp, mensaje) {
   <table style="border-collapse:collapse;font-size:14px;margin:8px 0 14px">
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Cliente</td><td><strong>${escH(op.cliente || '—')}</strong></td></tr>
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Acopio</td><td>${f(res?.inicio_acopio)} al ${f(res?.fin_acopio)}</td></tr>
-   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN despachadas (Huacho)</td><td>${nf2(res?.tn_despacho)}</td></tr>
-   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN acopiadas (CSPCP)</td><td><strong>${nf2(res?.tn_acopio)}</strong></td></tr>
+   ${sede().despacho ? `<tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN despachadas (${sede().origenCorto})</td><td>${nf2(res?.tn_despacho)}</td></tr>` : ''}
+   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN acopiadas (${sede().puertoCorto})</td><td><strong>${nf2(res?.tn_acopio)}</strong></td></tr>
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Viajes</td><td>${res?.viajes ?? '—'}</td></tr></table>
   <p style="margin:6px 0">${boton(urlApp, 'Ingresar a la aplicación', '#1F4E79')}</p>
   <p style="margin:6px 0">${enlaces.pptx ? boton(enlaces.pptx, 'Presentación PowerPoint', '#C55A11') : ''}${enlaces.html ? boton(enlaces.html, 'Presentación HTML', '#2E75B6') : ''}${enlaces.video ? boton(enlaces.video, 'Video', '#1D7A4F') : ''}</p>
@@ -1132,7 +1160,7 @@ async function publicarPortalOp(D, soloEmail = null) {
       if (resto.length !== lista.length) await escribirSiCambia(`${dir}/operaciones.json`, resto);
       continue;
     }
-    await escribirSiCambia(archivo, { ...v, generado_en: ahora() });
+    await escribirSiCambia(archivo, { ...v, sede: sede().id, generado_en: ahora() });
     const suma = (k) => C.r3(v.viajes.reduce((s, x) => s + (Number(x[k]) || 0), 0));
     resto.push({ id: D.operacion.id, nombre: v.operacion.nombre, archivo: archivo.split('/').pop(), nave: D.operacion.nave, orden: D.operacion.orden,
       cliente: D.operacion.cliente, estado: D.operacion.estado, viajes: v.viajes.length, pendientes: v.viajes.filter((x) => x.status === C.STATUS.PENDIENTE).length,
