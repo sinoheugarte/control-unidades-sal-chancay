@@ -197,6 +197,72 @@ export function completarTransportistas(D, T) {
   return n;
 }
 
+/* ---------------- REPORTE PARACAS (Pisco: sólo recepción en el Puerto TPP Paracas) ----------------
+   Cada fila es un viaje recibido en el puerto: guía de Otuma, ticket, peso, ingreso y salida. No hay reporte
+   de despacho de las salinas. Acumulativo: las guías o tickets ya cargados se actualizan, sin duplicar. */
+const COL_P = {
+  dia: ['DIA RECEPCION', 'FECHA RECEPCION', 'DIA', 'FECHA'], jornada: ['JORNADA RECEPCION', 'JORNADA'],
+  transporte: ['TRANSPORTE', 'TRANSPORTISTA', 'EMPRESA', 'EMPRESA DE TRANSPORTE'], placa: ['PLACA', 'PLACA TRACTO'],
+  guia: ['GUIA R. OTUMA', 'GUIA R OTUMA', 'GUIA OTUMA', 'GUIA REMISION', 'GUIA', 'Referencia'],
+  ticket: ['TICKET PUERTO PARACAS', 'TICKET PARACAS', 'TICKET TPP', 'NRO TICKET', 'TICKET'],
+  peso: ['PESO TN X UNID PUERTO PARACAS', 'PESO TN X UNID PARACAS', 'PESO TN X UNID', 'PESO NETO', 'PESO TN', 'PESO'],
+  ingreso: ['HORA INGRESO PUERTO PARACAS', 'HORA INGRESO PARACAS', 'HORA INGRESO', 'FECHA INGRESO', 'INGRESO'],
+  salida: ['HORA SALIDA PUERTO PARACAS', 'HORA SALIDA PARACAS', 'HORA SALIDA', 'FECHA SALIDA', 'SALIDA'],
+  tipo: ['TIPO DE VIAJE', 'TIPO'],
+};
+const hojaParacas = (wb) => findSheet(wb, [COL_P.placa, COL_P.ticket], ['REPORTE PARACAS', 'DETALLE TRANSPORTE', 'REPORTE TPP']);
+/** Empresas de transporte del REPORTE PARACAS, para crearlas si no existen. */
+export function transportistasEnParacas(wb) {
+  const found = hojaParacas(wb);
+  if (!found) return [];
+  const nombres = new Map();
+  for (const r of found.rows) { const n = str(r.get(...COL_P.transporte)); if (n && !/^\d+$/.test(n)) nombres.set(normH(n), n.toUpperCase().replace(/\s+/g, ' ').trim()); }
+  return [...nombres.values()];
+}
+export function importarParacas(D, T, wb, usuario) {
+  const found = hojaParacas(wb);
+  if (!found) throw new Error('No se encontró la tabla del REPORTE PARACAS: debe tener las columnas "PLACA" y "TICKET PUERTO PARACAS".');
+  const res = { filas: 0, insertados: 0, actualizados: 0, sin_cambios: 0, sin_transportista: [], omitidos: 0, errores: [] };
+  const porGuia = new Map(D.viajes.filter((v) => v.guia).map((v) => [v.guia, v]));
+  const porTicket = new Map(D.viajes.filter((v) => v.ticket && v.ticket !== '-').map((v) => [v.ticket, v]));
+  for (const r of found.rows) {
+    const placa = C.normPlaca(r.get(...COL_P.placa));
+    let ticket = str(r.get(...COL_P.ticket)); if (ticket) ticket = ticket.replace(/\.0+$/, '');
+    const guia = str(r.get(...COL_P.guia));
+    if (!placa && !ticket && !guia) continue;
+    if (/^TOTAL/i.test(String(r.get(...COL_P.dia) ?? '')) || /^TOTAL/i.test(String(placa || ''))) continue;
+    res.filas++;
+    if (!placa) { res.omitidos++; res.errores.push(`Fila ${r._row}: falta la placa`); continue; }
+    if (!ticket && !guia) { res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): falta la guía y el ticket`); continue; }
+    const peso = toTn(r.get(...COL_P.peso));
+    const ingreso = C.normDT(r.get(...COL_P.ingreso)), salida = C.normDT(r.get(...COL_P.salida));
+    const turno = C.turnoDe(salida || ingreso);
+    const fecha = C.normDate(r.get(...COL_P.dia)) || turno.fecha, jornada = str(r.get(...COL_P.jornada)) || turno.jornada;
+    const devuelto = /DEVUEL|RECHAZ/i.test(String(r.get(...COL_P.tipo) ?? ''));
+    const nombreT = str(r.get(...COL_P.transporte));
+    const datos = { placa, guia: guia || null, ticket: devuelto ? '-' : ticket, peso_destino: peso, ingreso_en: ingreso, salida_en: salida,
+      fecha_recepcion: fecha, jornada_recepcion: jornada, ...(devuelto && ticket ? { observacion: `Devuelto · ticket ${ticket}` } : {}) };
+    const e = (guia && porGuia.get(guia)) || (ticket && porTicket.get(ticket));
+    const tid = (e && e.transportista_id) || resolverTransportista(T, D, nombreT, placa);
+    if (!tid) res.sin_transportista.push(`${placa} (${nombreT || 'sin nombre'})`);
+    asegurarParticipacion(D, tid);
+    if (e) {
+      const igual = Object.entries(datos).every(([k, v]) => e[k] === v) && e.transportista_id === (tid || null);
+      if (igual) { res.sin_cambios++; continue; }
+      Object.assign(e, datos, { transportista_id: tid || null });
+      res.actualizados++;
+    } else {
+      const nv = nuevoViaje(D, { ...datos, transportista_id: tid || null, peso_origen: null, despacho_en: null }, usuario);
+      D.viajes.push(nv);
+      if (guia) porGuia.set(guia, nv); if (ticket) porTicket.set(ticket, nv);
+      res.insertados++;
+    }
+  }
+  res.completados = completarTransportistas(D, T);
+  res.sin_transportista = [...new Set(res.sin_transportista)];
+  return res;
+}
+
 /** REPORTE HUACHO (exportación SAP de despachos de planta). Acumulativo: las guías ya cargadas se actualizan. */
 export function importarDespachos(D, T, wb, usuario) {
   const found = findSheet(wb, [['Referencia', 'GUIA R. HUACHO', 'GUIA REMISION', 'GUIA'], ['Placa', 'PLACA']], ['REPORTE HUACHO'], ['DETALLE TRANSPORTE']);

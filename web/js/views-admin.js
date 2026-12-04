@@ -1,4 +1,5 @@
 import { TRANSPORTISTAS_HABITUALES } from './catalogo.js?v=__V__';
+import { sede } from './sede.js?v=__V__';
 import { state, api, esc, num, fecha, fechaHora, fechaHoraOpc, toInputDT, toast, $, modal, confirmar, tabla, puedeEscribir, esAdmin, sinOperacion, opActual } from './core.js?v=__V__';
 
 const refrescar = (id, render = true, luego) => window.dispatchEvent(new CustomEvent('app:ops', { detail: { id, render, luego } }));
@@ -106,7 +107,7 @@ export async function vImportar(view, ctx) {
   // Formulario de REPORTE HUACHO / CSPCP: exige la fecha y hora de cierre del corte
   const formCorte = (id, proceso) => {
     const c = ct[proceso];
-    const quien = proceso === 'despacho' ? 'despacho de la 1ra unidad (se toma del REPORTE HUACHO)' : 'salida del puerto de la 1ra unidad (se toma del REPORTE CSPCP)';
+    const quien = proceso === 'despacho' ? 'despacho de la 1ra unidad (se toma del REPORTE HUACHO)' : `salida del puerto de la 1ra unidad (se toma del ${sede().reportePuerto})`;
     return `<form class="form" data-imp="${id}" data-proceso="${proceso}" style="margin-top:12px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))">
       <label class="full">Archivo *<input type="file" name="archivo" accept=".xlsx,.xlsm,.xls,.csv" required aria-label="Archivo"></label>
       <label>Corte<select name="modo">
@@ -123,7 +124,12 @@ export async function vImportar(view, ctx) {
   view.innerHTML = !op ? `<div class="card"><h2>Primero cree la operación</h2>
       <p class="muted">Los reportes (REPORTE HUACHO, REPORTE CSPCP) y la LISTA se importan dentro de una operación (nave + orden). Créela y vuelva a esta pantalla.</p>
       <a class="btn primary" href="#/operaciones">+ Nueva operación</a></div>` : `
-    <div class="alert ok">Operación activa: <strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong></div>
+    <div class="alert ok">Operación activa: <strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong> · ${esc(sede().titulo)}</div>
+    ${!sede().despacho ? `<div class="card"><div class="card-h"><h2>REPORTE PARACAS</h2><span class="pill info">${num(cr.viajes, 0)} viajes recibidos</span></div>
+        <p class="muted" style="margin:0">Recepción en el <strong>Puerto TPP Paracas</strong>: DÍA y JORNADA DE RECEPCIÓN, TRANSPORTE, PLACA, GUÍA R. OTUMA, TICKET PUERTO PARACAS,
+        PESO TN X UNID PUERTO PARACAS, HORA INGRESO y HORA SALIDA PUERTO PARACAS. Cada fila es un viaje; las guías o tickets ya cargados se actualizan, sin duplicar.
+        Tiempo, rango, vueltas y acumulados los calcula la app.</p>
+        ${ultima(cr.ultima_paracas)}${formCorte('paracas', 'acopio')}</div>` : `
     <div class="grid g2">
       <div class="card"><div class="card-h"><h2>REPORTE HUACHO</h2><span class="pill info">${num(cr.con_guia, 0)} guías</span></div>
         <p class="muted" style="margin:0">Despachos de planta (exportación SAP). Suba el archivo que le envían cada vez, completo o sólo las filas nuevas: las guías nuevas se agregan, las ya cargadas se actualizan si cambiaron y no se duplica nada.</p>
@@ -131,7 +137,8 @@ export async function vImportar(view, ctx) {
       <div class="card"><div class="card-h"><h2>REPORTE CSPCP</h2><span class="pill info">${num(cr.tickets, 0)} tickets</span></div>
         <p class="muted" style="margin:0">Tickets de balanza del puerto (PLACA, TICKET, PESO NETO, TIEMPO INGRESO, TIEMPO SALIDA). Cada ticket se cruza con el viaje por <strong>placa + vuelta</strong>, igual que en el Excel. Si un ticket llega antes que su despacho, queda guardado y se cruza solo al importar el siguiente reporte de Huacho.</p>
         ${ultima(cr.ultima_cspcp)}${formCorte('tickets', 'acopio')}</div>
-    </div>
+    </div>`}
+    ${sede().despacho ? `
     <div class="card"><div class="card-h"><h2>Estado del cruce Huacho ↔ CSPCP</h2><a class="btn sm" href="#/viajes">Ver detalle de viajes</a></div>
       <div class="kpis">
         <div class="kpi"><div class="l">Viajes (Huacho)</div><div class="v">${num(cr.viajes, 0)}</div></div>
@@ -146,17 +153,17 @@ export async function vImportar(view, ctx) {
         { t: 'N°', k: 'nro' }, { t: 'Placa', k: 'placa' }, { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Guía', k: 'guia' },
         { t: 'TN Huacho', k: 'peso_origen', n: 1 }, { t: 'Salida planta', f: (x) => fechaHora(x.despacho_en) },
       ], cr.viajes_sin_ticket)}</details>` : ''}
-    </div>
+    </div>` : ''}
     ${cr.importaciones.length ? `<div class="card"><div class="card-h"><h3>Historial de importaciones</h3></div>${tabla([
-      { t: 'Fecha', f: (x) => fechaHora(x.en) }, { t: 'Reporte', f: (x) => ({ despachos: 'REPORTE HUACHO', tickets: 'REPORTE CSPCP', lista: 'LISTA' }[x.tipo] || x.tipo) },
+      { t: 'Fecha', f: (x) => fechaHora(x.en) }, { t: 'Reporte', f: (x) => ({ despachos: 'REPORTE HUACHO', tickets: 'REPORTE CSPCP', paracas: 'REPORTE PARACAS', lista: 'LISTA' }[x.tipo] || x.tipo) },
       { t: 'Archivo', k: 'archivo' }, { t: 'Usuario', k: 'por' },
-      { t: 'Resultado', f: (x) => esc(x.tipo === 'despachos' ? `${x.resumen.insertados} nuevos · ${x.resumen.actualizados} actualizados · ${x.resumen.sin_cambios} sin cambios`
+      { t: 'Resultado', f: (x) => esc(x.tipo === 'despachos' || x.tipo === 'paracas' ? `${x.resumen.insertados} nuevos · ${x.resumen.actualizados} actualizados · ${x.resumen.sin_cambios} sin cambios`
         : x.tipo === 'tickets' ? `${x.resumen.nuevos} nuevos · ${x.resumen.actualizados} actualizados · ${x.resumen.asignados} cruzados · ${x.resumen.sin_viaje || 0} sin viaje`
           : `${x.resumen.insertados} nuevas · ${x.resumen.actualizados} actualizadas`) },
     ], cr.importaciones)}</div>` : ''}`;
   view.insertAdjacentHTML('beforeend', `<div class="grid g2">
       ${op ? `<div class="card"><h3>LISTA: transportistas, conductores y unidades</h3>${await formularioLista()}</div>` : ''}
-      <div class="card"><h3>Migrar libro de control antiguo (opcional)</h3><p class="muted">Sólo para pasar a la app una operación que se llevó en el Excel <em>REPORTE DE CONTROL UNIDADES SAL … .xlsm</em> (con su hoja DETALLE TRANSPORTE). <strong>No</strong> es para los reportes de Huacho o CSPCP.</p>${form('libro')}</div>
+      ${!sede().despacho ? '' : `<div class="card"><h3>Migrar libro de control antiguo (opcional)</h3><p class="muted">Sólo para pasar a la app una operación que se llevó en el Excel <em>REPORTE DE CONTROL UNIDADES SAL … .xlsm</em> (con su hoja DETALLE TRANSPORTE). <strong>No</strong> es para los reportes de Huacho o CSPCP.</p>${form('libro')}</div>`}
     </div>`);
   if (ultimoResultado) { const o = view.querySelector(`[data-res="${ultimoResultado.tipo}"]`); if (o) o.innerHTML = ultimoResultado.html; ultimoResultado = null; }
   view.querySelector('[data-lista]')?.addEventListener('submit', (e) => enviarLista(e, () => ctx.rerender()));
@@ -184,6 +191,7 @@ export async function vImportar(view, ctx) {
 function resumenTexto(tipo, r) {
   const corte = r.corte ? ` ${r.corte.actualizado ? 'Se actualizó el' : 'Se creó el'} ${r.corte.numero}° reporte de ${tipo === 'despachos' ? 'despacho' : 'acopio'}: ${fechaHora(r.corte.inicio)} a ${fechaHora(r.corte.fin)}.${r.corte.posteriores ? ` ${r.corte.posteriores} viajes posteriores al cierre quedan para el siguiente reporte.` : ''}` : '';
   if (tipo === 'despachos') return `REPORTE HUACHO: ${r.insertados} viajes nuevos, ${r.actualizados} actualizados, ${r.sin_cambios} sin cambios. ${r.tickets_cruzados} tickets cruzados.${r.transportistas_creados?.length ? ` ${r.transportistas_creados.length} empresas de transporte agregadas al maestro.` : ''}${r.completados ? ` ${r.completados} viajes completados con su empresa.` : ''}${r.sin_transportista.length ? ` ${r.sin_transportista.length} placas sin transportista.` : ''}${corte}`;
+  if (tipo === 'paracas') return `REPORTE PARACAS: ${r.insertados} viajes nuevos, ${r.actualizados} actualizados, ${r.sin_cambios} sin cambios.${r.transportistas_creados?.length ? ` Empresas agregadas: ${r.transportistas_creados.length}.` : ''}${corte}`;
   if (tipo === 'tickets') return `REPORTE CSPCP: ${r.nuevos} tickets nuevos, ${r.actualizados} actualizados. ${r.asignados} cruzados con su viaje; ${r.sin_viaje.length} sin viaje.${corte}`;
   return `LISTA: ${r.insertados} unidades nuevas, ${r.actualizados} actualizadas.`;
 }

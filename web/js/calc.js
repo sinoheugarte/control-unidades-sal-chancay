@@ -3,6 +3,7 @@
  * Todas las fechas-hora se guardan como texto local "YYYY-MM-DD HH:MM[:SS]"
  * (hora de Perú, sin horario de verano) y se operan como UTC "ingenuo".
  */
+import { sede } from './sede.js?v=__V__';
 
 const JORNADAS = ['07:00 - 16:00', '16:00 - 23:00', '23:00 - 07:00'];
 const RANGOS = ['<=30 MIN', '>30 MIN - <1 HR', '>=1 HR'];
@@ -467,10 +468,16 @@ function resumenTiempos(vs) {
 }
 
 /** Planificación previa (hoja PREACOPIO). */
-/** Nombres de las etapas del round trip: Otuma → Salinas Huacho; Puerto → Puerto CSPCP. */
-function nombreEtapa(s) {
-  return String(s || '').replace(/\bOtuma\b/gi, 'Salinas Huacho').replace(/\bPuerto\b(?!\s+CSPCP)/gi, 'Puerto CSPCP');
+/** Nombres de las etapas del round trip según la sede: Chancay (Salinas Huacho / Puerto CSPCP) o Pisco (Salinas Otuma / Puerto TPP Paracas). */
+function nombreEtapa(s, SE = sede()) {
+  const t = String(s || '').replace(/Salinas (Huacho|Otuma)|\b(Huacho|Otuma)\b/gi, '§O').replace(/Puerto (CSPCP|TPP Paracas)|\bPuerto\b/gi, '§P');
+  return t.replace(/§O/g, SE.origen).replace(/§P/g, SE.puerto);
 }
+/** Valores del PREACOPIO de cada sede (se usan mientras la operación no tenga los suyos). */
+const PRE = {
+  chancay: { tn_x_unidad: 36, viajes_x_hora: 8, jornadas_x_dia: 3, tn_x_hora_embarque: 1166, viaje: 70, unidades_viajes: null },
+  pisco: { tn_x_unidad: 33, viajes_x_hora: 9, jornadas_x_dia: 3, tn_x_hora_embarque: 1166, viaje: 60, unidades_viajes: 35 },
+};
 /**
  * ROUND TRIP PROMEDIO DE VIAJES (PREACOPIO K:L): con una cantidad de unidades, cuántos viajes por hora salen.
  * Prom. viajes x hora = REDONDEAR.MAS(unidades / horas de round trip); necesarias = REDONDEAR.MAS(unidades × 1.5).
@@ -483,17 +490,18 @@ function preacopio(op) {
   let p = {};
   try { p = typeof op.params === 'string' ? JSON.parse(op.params || '{}') : (op.params || {}); } catch { p = {}; }
   const tn = op.tn_programadas || 0;
-  const tnUnidad = Number(p.tn_x_unidad) || 36;
-  const vph = Number(p.viajes_x_hora) || 8;
-  const jxd = Number(p.jornadas_x_dia) || 3;
-  const tph = Number(p.tn_x_hora_embarque) || 1166;
+  const D0 = PRE[sede().id] || PRE.chancay;
+  const tnUnidad = Number(p.tn_x_unidad) || D0.tn_x_unidad;
+  const vph = Number(p.viajes_x_hora) || D0.viajes_x_hora;
+  const jxd = Number(p.jornadas_x_dia) || D0.jornadas_x_dia;
+  const tph = Number(p.tn_x_hora_embarque) || D0.tn_x_hora_embarque;
   const viajesTotal = Math.ceil(tn / tnUnidad);
   const hrsAcopio = roundUp(viajesTotal / vph, 2);
   const hrsEmb = roundUp(tn / tph, 2);
   const roundTrip = (Array.isArray(p.round_trip) && p.round_trip.length ? p.round_trip : [
     { etapa: 'Ingreso a Puerto', min: 4 }, { etapa: 'Descarga', min: 3 }, { etapa: 'Salida de Puerto', min: 4 },
-    { etapa: 'Viaje a Otuma', min: 70 }, { etapa: 'Ingreso a Otuma', min: 5 }, { etapa: 'Carga en Otuma', min: 10 },
-    { etapa: 'Salida Otuma', min: 10 }, { etapa: 'Viaje a Puerto', min: 70 }, { etapa: 'Ingreso a Puerto', min: 4 },
+    { etapa: 'Viaje a Otuma', min: D0.viaje }, { etapa: 'Ingreso a Otuma', min: 5 }, { etapa: 'Carga en Otuma', min: 10 },
+    { etapa: 'Salida Otuma', min: 10 }, { etapa: 'Viaje a Puerto', min: D0.viaje }, { etapa: 'Ingreso a Puerto', min: 4 },
   ]).map((x) => ({ ...x, etapa: nombreEtapa(x.etapa) }));
   const rtMin = roundTrip.reduce((s, x) => s + (Number(x.min) || 0), 0);
   const unidMin = Math.ceil((rtMin / 60) * vph);
@@ -513,7 +521,7 @@ function preacopio(op) {
     },
     round_trip: roundTrip, round_trip_min: rtMin,
     unidades_min: unidMin, unidades_necesarias: Math.ceil(unidMin * 1.5),
-    unidades_viajes: Number(p.unidades_viajes) || null,
+    unidades_viajes: Number(p.unidades_viajes) || D0.unidades_viajes,
   };
 }
 

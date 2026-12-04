@@ -201,7 +201,7 @@ async function cargar(id) {
   return { D, I, op, viajes, embarque };
 }
 /** TN por unidad de la operación (Planificación → Parámetros de planificación). */
-const tnUnidadOp = (op) => { let p = {}; try { p = typeof op?.params === 'string' ? JSON.parse(op.params || '{}') : (op?.params || {}); } catch { /* */ } return Number(p.tn_x_unidad) || 36; };
+const tnUnidadOp = (op) => { let p = {}; try { p = typeof op?.params === 'string' ? JSON.parse(op.params || '{}') : (op?.params || {}); } catch { /* */ } return Number(p.tn_x_unidad) || (sede().id === 'pisco' ? 33 : 36); };
 /** TN prom. por unidad del transportista: la escrita a mano o, si no, la TN por unidad de la planificación. */
 const tnPromDe = (p, op) => (p.tn_prom_manual && Number(p.tn_prom_unidad) > 0 ? Number(p.tn_prom_unidad) : tnUnidadOp(op));
 const participantes = (D, I) => D.op_transportistas.map((p) => {
@@ -832,16 +832,16 @@ ruta('POST', '/operaciones/:id/copiar-lista', async ({ id }, b) => {
 
 ruta('POST', '/operaciones/:id/importar/:tipo', async ({ id, tipo }, b, form) => {
   ESCRIBE();
-  if (!['despachos', 'tickets', 'lista'].includes(tipo)) throw err(400, 'Tipo de importación inválido');
+  if (!['despachos', 'tickets', 'lista', 'paracas'].includes(tipo)) throw err(400, 'Tipo de importación inválido');
   // REPORTE HUACHO / CSPCP: la fecha y hora de cierre del corte es obligatoria
-  const proceso = tipo === 'despachos' ? 'despacho' : tipo === 'tickets' ? 'acopio' : null;
+  const proceso = tipo === 'despachos' ? 'despacho' : tipo === 'tickets' || tipo === 'paracas' ? 'acopio' : null;
   const cierre = proceso ? C.normDT(form?.get('cierre'), false) : null;
   const modo = form?.get('modo') === 'actualizar' ? 'actualizar' : 'nuevo';
   if (proceso && !cierre) throw err(400, `Ingrese la fecha y hora de cierre del reporte de ${proceso} antes de importar.`);
   const wb = await X.cargarLibro(archivo(form));
   const creadas = [];
-  if (tipo === 'despachos') {
-    const nombres = X.transportistasEnDespachos(wb);
+  if (tipo === 'despachos' || tipo === 'paracas') {
+    const nombres = tipo === 'paracas' ? X.transportistasEnParacas(wb) : X.transportistasEnDespachos(wb);
     const faltan = nombres.filter((n) => !(leerSync().transportistas || []).some((t) => X.mismoNombre(t.razon_social, n) || X.mismoNombre(t.nombre_comercial, n)));
     if (faltan.length) {
       await mutar(INDICE, (I0) => {
@@ -857,7 +857,7 @@ ruta('POST', '/operaciones/:id/importar/:tipo', async ({ id, tipo }, b, form) =>
   }
   const I = await leer(INDICE);
   return mutarOp(id, (D) => {
-    const r = tipo === 'despachos' ? X.importarDespachos(D, I.transportistas, wb, yo.email) : tipo === 'tickets' ? X.importarTickets(D, wb) : X.importarLista(D, I.transportistas, wb);
+    const r = tipo === 'despachos' ? X.importarDespachos(D, I.transportistas, wb, yo.email) : tipo === 'paracas' ? X.importarParacas(D, I.transportistas, wb, yo.email) : tipo === 'tickets' ? X.importarTickets(D, wb) : X.importarLista(D, I.transportistas, wb);
     if (proceso) r.corte = registrarCorte(D, proceso, cierre, modo);
     if (creadas.length) r.transportistas_creados = creadas;
     historial(D, `importar_${tipo}`, archivo(form).name);
@@ -978,7 +978,7 @@ ruta('GET', '/operaciones/:id/cruce', async ({ id }) => {
     tickets: (D.tickets || []).length,
     tickets_sin_viaje: (D.tickets || []).filter((t) => !asignados.has(t.ticket)),
     viajes_sin_ticket: viajes.filter((v) => v.status === 'FALTA DESCARGAR').map((v) => ({ nro: v.nro, placa: v.placa, guia: v.guia, peso_origen: v.peso_origen, despacho_en: v.despacho_en, transportista_nombre: v.transportista_nombre })),
-    ultima_huacho: ult('despachos'), ultima_cspcp: ult('tickets'),
+    ultima_huacho: ult('despachos'), ultima_cspcp: ult('tickets'), ultima_paracas: ult('paracas'),
     importaciones: (D.importaciones || []).slice(0, 15),
   };
 });
