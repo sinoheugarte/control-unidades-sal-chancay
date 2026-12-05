@@ -1044,9 +1044,11 @@ async function grupoTransportista(id, tid) {
 }
 async function todosTransportistas(id) {
   const { D, I, op, viajes } = await cargar(id);
-  const grupos = participantes(D, I).map((p) => ({ t: I.transportistas.find((x) => x.id === p.transportista_id), viajes: viajes.filter((v) => v.transportista_id === p.transportista_id) }))
-    .filter((g) => g.t && g.viajes.length);
-  return { op, grupos };
+  const todos = participantes(D, I).map((p) => ({ t: I.transportistas.find((x) => x.id === p.transportista_id), viajes: viajes.filter((v) => v.transportista_id === p.transportista_id) }))
+    .filter((g) => g.t);
+  // Con viajes: sólo las empresas que tienen viajes. Aún sin viajes: todas las asignadas (reportes en blanco con su cabecera)
+  const conViajes = todos.filter((g) => g.viajes.length);
+  return { op, grupos: conViajes.length ? conViajes : todos };
 }
 ruta('GET', '/operaciones/:id/transportistas/:tid/reporte', async ({ id, tid }) => grupoTransportista(id, tid));
 ruta('GET', '/operaciones/:id/exportar/detalle-pdf', async ({ id }) => {
@@ -1059,12 +1061,12 @@ ruta('GET', '/operaciones/:id/exportar/transportista-pdf/:tid', async ({ id, tid
 });
 ruta('GET', '/operaciones/:id/exportar/transportistas', async ({ id }) => {
   const { op, grupos } = await todosTransportistas(id);
-  if (!grupos.length) throw err(400, 'No hay transportistas con viajes');
+  if (!grupos.length) throw err(400, 'Agregue transportistas a la operación para generar sus reportes');
   return { blob: await X.exportarTransportistas(op, grupos), nombre: `${nombreReporte(op)} - TRANSPORTISTAS.xlsx` };
 });
 ruta('GET', '/operaciones/:id/exportar/transportistas-pdf', async ({ id }) => {
   const { op, grupos } = await todosTransportistas(id);
-  if (!grupos.length) throw err(400, 'No hay transportistas con viajes');
+  if (!grupos.length) throw err(400, 'Agregue transportistas a la operación para generar sus reportes');
   return { blob: await P.pdfTransportistas(op, grupos), nombre: `${nombreReporte(op)} - TRANSPORTISTAS.pdf` };
 });
 
