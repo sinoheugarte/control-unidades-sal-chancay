@@ -325,10 +325,12 @@ export async function viajeModal(v, transp, done) {
       <label>Jornada recepción<select name="jornada_recepcion">${optsJornada(v.jornada_recepcion)}</select></label>
       <label># Reporte acopio<input name="rep_acopio" type="number" min="1" value="${v.rep_acopio ?? ''}" placeholder="Auto: ${esc(v.rep_acopio_calc ?? 'por horario')}"></label>
       <label class="full">Observación<input name="observacion" value="${esc(v.observacion || '')}"></label>`;
+  let registrados = 0;
   const dlg = modal({
     title: nuevo ? 'Nuevo viaje' : `Viaje N° ${v.nro} · ${v.placa}`,
-    wide: true,
-    body: D ? `${cabecera}<h3 style="margin:14px 0 10px">Despacho en planta</h3>
+    clase: 'dlg-viaje',
+    submitText: nuevo ? 'Guardar y registrar otro' : 'Guardar',
+    body: `${nuevo ? '<div class="viaje-ok" id="m-ok" hidden role="status" aria-live="polite"></div>' : ''}` + (D ? `${cabecera}<h3>Despacho en planta</h3>
     <div class="form">
       <label>Guía de remisión<input name="guia" value="${esc(v.guia || '')}" autocomplete="off"></label>
       <label>Peso TN origen<input name="peso_origen" type="number" step="0.001" min="0" max="80" value="${v.peso_origen ?? ''}"></label>
@@ -337,27 +339,49 @@ export async function viajeModal(v, transp, done) {
       <label>Jornada despacho<select name="jornada_despacho">${optsJornada(v.jornada_despacho)}</select></label>
       <label># Reporte despacho<input name="rep_despacho" type="number" min="1" value="${v.rep_despacho ?? ''}" placeholder="Auto: ${esc(v.rep_despacho_calc ?? 'por horario')}"></label>
     </div>
-    <h3 style="margin:18px 0 10px">Recepción en puerto</h3>
+    <h3>Recepción en puerto</h3>
     <div class="form">${recepcion}</div>
     ${!nuevo && puedeEscribir() ? '<p style="margin-top:16px"><button type="button" class="btn danger sm" id="b-del">Eliminar viaje</button></p>' : ''}`
-      : `${cabecera}<h3 style="margin:14px 0 10px">Recepción en ${esc(SE.puerto)}</h3>
+      : `${cabecera}<h3>Recepción en ${esc(SE.puerto)}</h3>
     <div class="form">
       <label>Guía R. ${esc(SE.origenCorto)} *<input name="guia" value="${esc(v.guia || '')}" autocomplete="off"></label>
       ${recepcion}</div>
-    <p class="muted small" style="margin-top:8px">Enter pasa al siguiente campo. La guía y el ticket no pueden repetirse.</p>
-    ${!nuevo && puedeEscribir() ? '<p style="margin-top:16px"><button type="button" class="btn danger sm" id="b-del">Eliminar viaje</button></p>' : ''}`,
+    ${!nuevo && puedeEscribir() ? '<p style="margin-top:16px"><button type="button" class="btn danger sm" id="b-del">Eliminar viaje</button></p>' : ''}`)
+    + `<p class="muted small viaje-ayuda">Enter pasa al siguiente campo. La guía y el ticket no pueden repetirse.${nuevo ? ' Al guardar, la ventana queda lista para el siguiente viaje; ciérrela con Cancelar o ✕.' : ''}</p>`,
     onSubmit: async (d) => {
       d.placa = normPlaca(d.placa);
       if (repetido()) throw new Error('La guía o el ticket ya están registrados en otro viaje');
-      if (nuevo) await api(`/operaciones/${state.opId}/viajes`, { method: 'POST', body: d });
-      else await api(`/viajes/${v.id}`, { method: 'PUT', body: d });
-      toast(nuevo ? 'Viaje registrado' : 'Viaje actualizado');
-      done();
+      if (!nuevo) { await api(`/viajes/${v.id}`, { method: 'PUT', body: d }); toast('Viaje actualizado'); done(); return; }
+      const nv = await api(`/operaciones/${state.opId}/viajes`, { method: 'POST', body: d });
+      // Registro continuo: el viaje guardado cuenta para los repetidos y la ventana queda lista para el siguiente
+      viajes.push(nv); registrados++;
+      const ok = $('#m-ok', dlg);
+      ok.hidden = false;
+      ok.innerHTML = `<b>✓ Viaje N° ${esc(nv.nro)} registrado</b><em>${[esc(nv.placa), nv.transportista_nombre ? esc(nv.transportista_nombre) : '', nv.guia ? `guía ${esc(nv.guia)}` : '', nv.ticket ? `ticket ${esc(nv.ticket)}` : '', nv.peso_destino != null ? `${num(nv.peso_destino)} TN` : ''].filter(Boolean).join(' · ')}</em>
+        <span>${registrados} registrado${registrados > 1 ? 's' : ''} en esta ventana · ingrese el siguiente</span>`;
+      ok.classList.remove('pulso'); void ok.offsetWidth; ok.classList.add('pulso');
+      dlg.querySelector('.dh h2').textContent = `Nuevo viaje · ${registrados} registrado${registrados > 1 ? 's' : ''}`;
+      limpiar();
+      // La vista de fondo se redibuja tras cada viaje (su propio refresco deja de valer al redibujarse)
+      window.dispatchEvent(new CustomEvent('app:render'));
+      return 'seguir';
     },
   });
   const form = dlg.querySelector('form');
   enlazarPlaca(form, unidades, viajes, $('#m-info', dlg));
   const repetido = avisarRepetidos(form, viajes, v.id);
+  // Deja el formulario en blanco para el siguiente viaje (fecha y hora de ingreso/despacho: ahora)
+  const limpiar = () => {
+    for (const k of ['placa', 'transportista_id', 'guia', 'ticket', 'peso_destino', 'peso_origen', 'salida_en', 'fecha_recepcion', 'jornada_recepcion', 'rep_acopio', 'rep_despacho', 'jornada_despacho', 'observacion']) {
+      const el = form.elements[k]; if (!el) continue;
+      el.value = ''; el.setCustomValidity?.(''); el.classList.remove('invalido');
+    }
+    if (form.elements.ingreso_en && !D) form.elements.ingreso_en.value = ahoraInput();
+    if (form.elements.despacho_en) form.elements.despacho_en.value = ahoraInput();
+    if (form.elements.fecha_despacho) form.elements.fecha_despacho.value = hoyInput();
+    form.placa.dispatchEvent(new Event('change'));
+    form.placa.focus();
+  };
   $('#b-del', dlg)?.addEventListener('click', async () => {
     if (!(await confirmar(`¿Eliminar el viaje N° ${v.nro} (${v.placa})?`))) return;
     await api(`/viajes/${v.id}`, { method: 'DELETE' });

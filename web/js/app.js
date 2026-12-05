@@ -496,6 +496,8 @@ revisarVersion();
 setInterval(revisarVersion, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
 window.addEventListener('hashchange', () => { if (!document.querySelector('.sede-inicio')) render(); });
+// Redibuja la vista actual (p. ej. tras cada viaje de la ventana de registro continuo)
+window.addEventListener('app:render', () => { if (!document.querySelector('.sede-inicio')) render(); });
 window.addEventListener('app:ops', (e) => {
   const { id, render: rerender = true, luego } = e.detail || {};
   refrescarOps(id).then(() => { if (luego) luego(); else if (rerender) render(); });

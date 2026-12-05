@@ -99,9 +99,14 @@ export function enterAvanza(form) {
   });
 }
 
-export function modal({ title, body, submitText = 'Guardar', onSubmit, wide = false, onOpen }) {
+/**
+ * Ventana modal. Si onSubmit devuelve 'seguir', la ventana queda abierta (registro continuo: se cierra sólo con
+ * Cancelar o ✕). `clase` agrega una clase al <dialog> (p. ej. 'dlg-viaje' para la ventana grande de viajes).
+ */
+export function modal({ title, body, submitText = 'Guardar', onSubmit, wide = false, onOpen, clase = '' }) {
   const dlg = document.createElement('dialog');
-  if (wide) dlg.style.width = 'min(1000px, calc(100vw - 32px))';
+  if (wide && !clase) dlg.style.width = 'min(1000px, calc(100vw - 32px))';
+  if (clase) dlg.className = clase;
   dlg.innerHTML = `<form method="dialog" novalidate>
     <div class="dh"><h2>${esc(title)}</h2><button type="button" class="btn sm" data-close aria-label="Cerrar">✕</button></div>
     <div class="db">${body}</div>
@@ -119,7 +124,7 @@ export function modal({ title, body, submitText = 'Guardar', onSubmit, wide = fa
     if (!horasValidas(form)) return;
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true;
-    try { await onSubmit(formData(form), form); close(); } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }
+    try { if ((await onSubmit(formData(form), form)) !== 'seguir') close(); } catch (err) { toast(err.message, true); } finally { btn.disabled = false; }
   });
   dlg.showModal();
   onOpen?.(dlg, form);
