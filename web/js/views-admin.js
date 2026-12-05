@@ -1,4 +1,4 @@
-import { TRANSPORTISTAS_HABITUALES } from './catalogo.js?v=__V__';
+import { habitualesDe } from './catalogo.js?v=__V__';
 import { sede } from './sede.js?v=__V__';
 import { state, api, esc, num, fecha, fechaHora, fechaHoraOpc, toInputDT, toast, $, modal, confirmar, tabla, puedeEscribir, esAdmin, sinOperacion, opActual } from './core.js?v=__V__';
 
@@ -253,7 +253,7 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
     body: `<p class="muted" style="margin-top:0">Se registra la empresa en el maestro de transportistas (queda disponible en todas las operaciones, la LISTA,
       los reportes de ${[sede().origenCorto, sede().puertoCorto].filter((x, i) => i || sede().despacho).join(' y ')} y los reportes por transportista)${conAcceso ? ' y, si lo indica, su usuario de acceso al portal' : ''}.
       Si el RUC o la razón social ya existen, se completa ese registro sin duplicarlo.</p>
-      <datalist id="dl-ruc">${[...maestro, ...TRANSPORTISTAS_HABITUALES].filter((t) => t.ruc).map((t) => `<option value="${esc(t.ruc)}">${esc(t.razon_social)}</option>`).join('')}</datalist>
+      <datalist id="dl-ruc">${[...maestro, ...habitualesDe(sede().id)].filter((t) => t.ruc).map((t) => `<option value="${esc(t.ruc)}">${esc(t.razon_social)}</option>`).join('')}</datalist>
       <h3 style="margin:6px 0 8px">Empresa</h3>
       <div class="form">
         <label>RUC<input name="ruc" list="dl-ruc" maxlength="11" inputmode="numeric" pattern="\\d{11}" placeholder="11 dígitos" autocomplete="off"></label>
@@ -283,7 +283,7 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
   const f = dlg.querySelector('form');
   // Autocompletar con lo que ya se conoce de ese RUC (maestro o transportistas habituales)
   f.ruc.addEventListener('change', () => {
-    const t = maestro.find((x) => x.ruc === f.ruc.value) || TRANSPORTISTAS_HABITUALES.find((x) => x.ruc === f.ruc.value);
+    const t = maestro.find((x) => x.ruc === f.ruc.value) || habitualesDe(sede().id).find((x) => x.ruc === f.ruc.value);
     if (!t) return;
     for (const k of ['razon_social', 'nombre_comercial', 'contacto', 'telefono', 'emails']) if (t[k] && !f[k].value) f[k].value = t[k];
     f.emails.dispatchEvent(new Event('input'));
@@ -302,9 +302,13 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
 
 /** Registra de una vez los transportistas habituales (RUC, razón social y nombre comercial). */
 export async function registrarHabituales(done) {
-  if (!(await confirmar(`Se registrarán (o completarán) ${TRANSPORTISTAS_HABITUALES.length} transportistas habituales: ${TRANSPORTISTAS_HABITUALES.map((t) => t.nombre_comercial).join(', ')}. ¿Continuar?`))) return;
-  const r = await api('/transportistas/habituales', { method: 'POST' });
-  toast(`Transportistas: ${r.creadas.length} nuevos, ${r.actualizadas.length} completados.`);
+  const lista = habitualesDe(sede().id), conU = lista.some((t) => t.unidades > 0);
+  const op = state.ops.find((o) => o.id === state.opId);
+  const tot = lista.reduce((a, t) => a + (t.unidades || 0), 0);
+  if (!(await confirmar(`Se registrarán (o completarán) ${lista.length} transportistas habituales de ${sede().titulo}: ${lista.map((t) => `${t.nombre_comercial}${t.unidades ? ` (${t.unidades})` : ''}`).join(', ')}.`
+    + (conU ? ` Sus unidades solicitadas (${tot} en total) quedan como predeterminadas para las operaciones nuevas${op ? ` y se colocan en la operación ${op.nave} · Orden ${op.orden}` : ''}.` : '') + ' ¿Continuar?'))) return;
+  const r = await api('/transportistas/habituales', { method: 'POST', body: { op_id: conU ? state.opId : null } });
+  toast(`Transportistas: ${r.creadas.length} nuevos, ${r.actualizadas.length} completados.${r.en_operacion ? ` ${r.unidades} unidades solicitadas colocadas en la operación.` : ''}`);
   done?.();
 }
 

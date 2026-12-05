@@ -6,7 +6,7 @@ import * as C from './calc.js?v=__V__';
 import * as G from './graph.js?v=__V__';
 import * as X from './excel.js?v=__V__';
 import * as P from './pdf.js?v=__V__';
-import { TRANSPORTISTAS_HABITUALES } from './catalogo.js?v=__V__';
+import { TRANSPORTISTAS_HABITUALES, habitualesDe } from './catalogo.js?v=__V__';
 import { sede } from './sede.js?v=__V__';
 
 const INDICE = 'indice.json';
@@ -501,7 +501,10 @@ function upsertTransportista(I, o) {
   const ruc = S(o.ruc);
   if (ruc && !/^\d{11}$/.test(ruc)) throw err(400, `El RUC ${ruc} debe tener 11 dígitos`);
   const rs = S(o.razon_social)?.toUpperCase().replace(/\s+/g, ' ');
-  let t = (ruc && I.transportistas.find((x) => x.ruc === ruc)) || (rs && I.transportistas.find((x) => X.mismoNombre(x.razon_social, rs)));
+  const nc0 = S(o.nombre_comercial)?.toUpperCase().replace(/\s+/g, '_').replace(/&/g, 'Y');
+  // También reconoce la empresa creada sola desde un reporte (sin RUC, con el mismo nombre comercial)
+  let t = (ruc && I.transportistas.find((x) => x.ruc === ruc)) || (rs && I.transportistas.find((x) => X.mismoNombre(x.razon_social, rs)))
+    || (nc0 && I.transportistas.find((x) => !x.ruc && (x.nombre_comercial === nc0 || X.mismoNombre(x.razon_social, nc0))));
   const creada = !t;
   if (!t) {
     if (!rs) throw err(400, 'Ingrese la razón social');
@@ -543,15 +546,36 @@ ruta('POST', '/transportistas/registrar', async (p, b) => {
 });
 
 /** Registra de una vez los transportistas habituales (RUC, razón social y nombre comercial). */
-ruta('POST', '/transportistas/habituales', async () => {
+// En Pisco además deja sus unidades solicitadas como predeterminadas (operaciones nuevas) y, si se indica, en la
+// operación activa.
+ruta('POST', '/transportistas/habituales', async (p, b = {}) => {
   ESCRIBE();
-  const res = { creadas: [], actualizadas: [] };
+  const lista = habitualesDe(sede().id);
+  const res = { creadas: [], actualizadas: [], unidades: 0, en_operacion: null };
+  const ids = new Map();
   await mutar(INDICE, (I) => {
-    for (const h of TRANSPORTISTAS_HABITUALES) {
+    I.participacion_predeterminada = I.participacion_predeterminada || {};
+    for (const h of lista) {
       const { t, creada } = upsertTransportista(I, h);
       (creada ? res.creadas : res.actualizadas).push(t.nombre_comercial);
+      if (h.unidades > 0) {
+        ids.set(t.id, h.unidades); res.unidades += h.unidades;
+        I.participacion_predeterminada[t.id] = { ...(I.participacion_predeterminada[t.id] || {}), unidades_solicitadas: h.unidades };
+      }
     }
   });
+  const opId = N(b.op_id);
+  if (opId && ids.size) {
+    await mutarOp(opId, (D) => {
+      for (const [tid, u] of ids) {
+        X.asegurarParticipacion(D, tid);
+        const q = D.op_transportistas.find((x) => x.transportista_id === tid);
+        q.unidades_solicitadas = u; q.tn_asignadas = null;
+      }
+      historial(D, 'transportistas_habituales', `${ids.size} transportistas · ${res.unidades} unidades solicitadas`);
+    });
+    res.en_operacion = opId;
+  }
   return res;
 });
 
