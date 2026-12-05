@@ -949,9 +949,16 @@ export const FILAS_CORTE = [
   ['TN RESTANTES', (r) => r.tn_restantes, 'n'], ['VIAJES EST. REST.', (r) => r.viajes_est_rest, 'i'], ['HRS. EST. REST.', (r) => horasTxt(r.horas_est_rest)],
   ['FCH. EST. TERM.', (r) => r.fecha_est_termino, 'dt'],
 ];
+export const FILAS_EMBARQUE = [
+  ['INICIO', (r) => r.inicio, 'dt'], ['CIERRE', (r) => r.fin, 'dt'], ['TN PARCIAL', (r) => r.tn_parcial, 'n'], ['# HORAS', (r) => horasTxt(r.horas)],
+  ['Ø TN X HR', (r) => r.tn_x_hora, 'n'], ['TN TOTAL', (r) => r.tn_total, 'n'], ['HRS. TOTAL', (r) => horasTxt(r.horas_total)], ['Ø TN X HR TOTAL', (r) => r.tn_x_hora_total, 'n'],
+  ['TN RESTANTES', (r) => r.tn_restantes, 'n'], ['HRS. EST. REST.', (r) => horasTxt(r.horas_est_rest)], ['FCH. EST. TERM.', (r) => r.fecha_est_termino, 'dt'],
+];
+/** Nombre del proceso y filas del cuadro de reportes (despacho, acopio o embarque). */
+export const procesoCortes = (proceso) => ({ P: proceso === 'despacho' ? 'DESPACHO' : proceso === 'embarque' ? 'EMBARQUE' : 'ACOPIO', FILAS: proceso === 'embarque' ? FILAS_EMBARQUE : FILAS_CORTE });
 export async function exportarCortes(op, proceso, cortes, ordinal) {
   const wb = new (XL().Workbook)();
-  const P = proceso === 'despacho' ? 'DESPACHO' : 'ACOPIO';
+  const { P, FILAS } = procesoCortes(proceso);
   const ws = wb.addWorksheet(`PROCESO DE ${P}`, { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
   ws.getColumn(1).width = 2; ws.getColumn(2).width = 20;
   cortes.forEach((_, i) => { ws.getColumn(i + 3).width = 18; });
@@ -962,7 +969,7 @@ export async function exportarCortes(op, proceso, cortes, ordinal) {
   const h = ws.getRow(4);
   h.values = [null, `PROCESO DE ${P}`, ...cortes.map((r) => `${ordinal(r.numero)} REPORTE ${P}`)];
   cabecera(h);
-  for (const [l, f, t] of FILAS_CORTE) {
+  for (const [l, f, t] of FILAS) {
     const row = ws.addRow([null, l, ...cortes.map((r) => { const v = f(r); if (v == null || v === '') return null; return t === 'dt' ? new Date(C.toMs(v)) : v; })]);
     row.getCell(2).font = { bold: true, size: 9 }; row.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F7' } };
     for (let c = 2; c <= cortes.length + 2; c++) { const cell = row.getCell(c); cell.border = borde; if (c > 2) { cell.alignment = { horizontal: 'center' }; cell.font = { size: 9, bold: ['TN PARCIAL', 'TN TOTAL', 'TN RESTANTES', 'FCH. EST. TERM.'].includes(l) }; if (FMT[t]) cell.numFmt = t === 'dt' ? 'dd/mm/yyyy hh:mm' : FMT[t]; } }

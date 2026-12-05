@@ -1,6 +1,6 @@
 // Exportación a PDF (jsPDF + AutoTable): detalle de viajes y reporte de servicio por transportista.
 import { sede } from './sede.js?v=__V__';
-import { colsDetalle, colsTransp, totalesCols, COLS_UNIDADES, colsResumenT, totalResumenT, FILAS_CORTE, logoBase64 } from './excel.js?v=__V__';
+import { colsDetalle, colsTransp, totalesCols, COLS_UNIDADES, colsResumenT, totalResumenT, procesoCortes, logoBase64 } from './excel.js?v=__V__';
 
 const AZUL = [31, 78, 121];
 // Estilo común de las tablas de los PDF: filas alternadas y bordes finos
@@ -231,7 +231,7 @@ export async function pdfResumenAnual(anio, ops, empresa, { soloTabla = false } 
 /** REPORTES de avance por cortes (matriz como la hoja REPORTES). Se parte en bloques de 6 reportes por página. */
 export async function pdfCortes(op, proceso, cortes, ordinal) {
   const doc = nuevoDoc('a4');
-  const P = proceso === 'despacho' ? 'DESPACHO' : 'ACOPIO';
+  const { P, FILAS } = procesoCortes(proceso);
   const fmt = (v, t) => (v == null || v === '' ? '' : t === 'dt' ? fh(v).slice(0, 16) : t === 'n' ? n2(v) : t === 'i' && typeof v === 'number' ? Math.round(v).toLocaleString('en-US') : String(v));
   for (let i = 0; i < Math.max(1, cortes.length); i += 6) {
     if (i) doc.addPage();
@@ -240,7 +240,7 @@ export async function pdfCortes(op, proceso, cortes, ordinal) {
     doc.autoTable({
       startY: y,
       head: [[`PROCESO DE ${P}`, ...bloque.map((r) => `${ordinal(r.numero)} REPORTE`)]],
-      body: FILAS_CORTE.map(([l, f, t]) => [l, ...bloque.map((r) => fmt(f(r), t))]),
+      body: FILAS.map(([l, f, t]) => [l, ...bloque.map((r) => fmt(f(r), t))]),
       styles: { fontSize: 8.5, cellPadding: 1.5, halign: 'center', lineColor: [200, 200, 200], lineWidth: 0.1 },
       headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold' },
       columnStyles: { 0: { halign: 'left', fontStyle: 'bold', fillColor: [238, 242, 247], cellWidth: 38 } },

@@ -240,7 +240,7 @@ function tablaEmbarque(op, reportes, etapas) {
     if (acum != null) prevAcum = acum;
     if (horas !== null) hrsTot += horas;
     const rest = acum != null ? r3(prog - acum) : null;
-    const hrsEst = rest !== null && parcial > 0 && horas ? (rest <= 0 ? 0 : Math.round((rest * horas) / parcial)) : null;
+    const hrsEst = rest !== null && parcial > 0 && horas ? (rest <= 0 ? 0 : roundUp((rest * horas) / parcial)) : null;
     return {
       ...r,
       tn_parcial: parcial,
@@ -248,6 +248,7 @@ function tablaEmbarque(op, reportes, etapas) {
       tn_x_hora: parcial !== null && horas ? r3(parcial / horas) : null,
       tn_total: acum,
       horas_total: horas !== null ? hrsTot : null,
+      tn_x_hora_total: acum != null && horas !== null && hrsTot ? r3(acum / hrsTot) : null,
       tn_restantes: rest,
       horas_est_rest: hrsEst,
       fecha_est_termino: hrsEst !== null && b !== null ? fmtDT(b + hrsEst * 3600000) : null,

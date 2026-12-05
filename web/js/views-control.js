@@ -31,34 +31,8 @@ export async function vReportes(view, ctx) {
     pintarCortes(body, d[tabRep], tabRep, edit, ctx, d.pendientes?.[tabRep]);
     return;
   } else {
-    const e = d.embarque;
-    body.innerHTML = `
-      <div class="kpis" style="margin-bottom:14px">
-        <div class="kpi"><div class="l">TN programadas</div><div class="v">${num(e.tn_programadas)}</div></div>
-        <div class="kpi"><div class="l">TN embarcadas</div><div class="v">${num(e.tn_embarcadas)}</div>
-          <div class="bar"><i style="width:${Math.min(100, ((e.tn_embarcadas || 0) / (e.tn_programadas || 1)) * 100)}%"></i></div></div>
-        <div class="kpi"><div class="l">TN restantes</div><div class="v">${num(e.tn_restantes)}</div></div>
-        <div class="kpi"><div class="l">Draft SGS</div><div class="v">${num(e.tn_draft_sgs)}</div><div class="s">Dif.: ${num(e.tn_draft_sgs != null && e.tn_embarcadas != null ? e.tn_draft_sgs - e.tn_embarcadas : null)}</div></div>
-      </div>
-      <div class="card-h"><h3>Etapas (status)</h3>${edit ? '<button class="btn" id="b-etapa">+ Etapa</button>' : ''}</div>
-      ${tabla([
-        { t: 'Status', k: 'nombre' }, { t: 'Inicio', f: (x) => fechaHora(x.inicio) }, { t: 'Fin', f: (x) => fechaHora(x.fin) },
-        { t: 'Tiempo', f: (x) => horas(x.horas) }, { t: 'Observación', k: 'observacion' },
-        { t: '', f: (x) => (edit ? `<button class="btn sm" data-et="${x.id}">Editar</button>` : '') },
-      ], e.etapas, { empty: 'Sin etapas registradas (ej. 1ETB, 2ETB)', foot: ['Total', '', '', horas(e.horas_etapas)] })}
-      <div class="card-h" style="margin-top:18px"><h3>Reportes de embarque</h3>${edit ? '<button class="btn primary" id="b-add">+ Nuevo reporte</button>' : ''}</div>
-      ${tabla([
-        { t: 'Reporte', f: (r) => `<strong>${r.numero}° reporte</strong>` }, { t: 'Inicio', f: (r) => fechaHora(r.inicio) }, { t: 'Fin', f: (r) => fechaHora(r.fin) },
-        { t: 'TN parcial', k: 'tn_parcial', n: 1 }, { t: '# Horas', f: (r) => horas(r.horas) }, { t: 'Prom. TN x hr', k: 'tn_x_hora', n: 1 },
-        { t: 'TN total', k: 'tn_total', n: 1 }, { t: 'Hrs. total', f: (r) => horas(r.horas_total) }, { t: 'TN restantes', k: 'tn_restantes', n: 1 },
-        { t: 'Hrs. est. rest.', f: (r) => horas(r.horas_est_rest) }, { t: 'Fch. est. término', f: (r) => fechaHora(r.fecha_est_termino) },
-        { t: '', f: acc },
-      ], e.reportes, { empty: 'Sin reportes de embarque' })}`;
-    $('#b-etapa')?.addEventListener('click', () => etapaModal(null, ctx.rerender));
-    body.addEventListener('click', (ev) => {
-      const id = ev.target.closest('[data-et]')?.dataset.et;
-      if (id) etapaModal(e.etapas.find((x) => x.id === Number(id)), ctx.rerender);
-    });
+    pintarEmbarque(body, d.embarque, edit, ctx);
+    return;
   }
   const todos = tabRep === 'embarque' ? d.embarque.reportes : d[tabRep];
   $('#b-add')?.addEventListener('click', () => {
@@ -167,6 +141,96 @@ function pintarCortes(body, cortes, proceso, edit, ctx, pend) {
     descargarBlob(await exportarCortes(op, proceso, cortes, ordinal), `${op.nombre || `${op.nave} - ORDEN ${op.orden}`} - REPORTES ${P}.xlsx`); };
   $('#c-pdf', body).onclick = async () => { const { pdfCortes } = await import('./pdf.js?v=__V__'); const op = state.ops.find((o) => o.id === state.opId);
     descargarBlob(await pdfCortes(await api(`/operaciones/${state.opId}`), proceso, cortes, ordinal), `${op.nombre || `${op.nave} - ORDEN ${op.orden}`} - REPORTES ${P}.pdf`); };
+}
+
+/** PROCESO DE EMBARQUE: mismo formato que despacho y acopio (indicadores, gráficos y cuadro por reporte). */
+function pintarEmbarque(body, e, edit, ctx) {
+  const cortes = e.reportes;
+  const hechos = cortes.filter((r) => r.tn_total != null);
+  const u = hechos[hechos.length - 1];
+  const prog = e.tn_programadas || 0;
+  const frac = prog ? (e.tn_embarcadas || 0) / prog : 0;
+  const tph = u?.horas_total ? u.tn_total / u.horas_total : null;
+  const vacios = Array.from({ length: Math.max(1, 8 - cortes.length) }, (_, i) => cortes.length + i + 1);
+  const filas = [
+    ['INICIO', (r) => fechaHora(r.inicio)], ['CIERRE', (r) => fechaHora(r.fin)],
+    ['TN PARCIAL', (r) => num(r.tn_parcial), true], ['# HORAS', (r) => horas(r.horas)], ['Ø TN X HR', (r) => num(r.tn_x_hora)],
+    ['TN TOTAL', (r) => num(r.tn_total), true], ['HRS. TOTAL', (r) => horas(r.horas_total)], ['Ø TN X HR TOTAL', (r) => num(r.tn_x_hora_total)],
+    ['TN RESTANTES', (r) => num(r.tn_restantes), true], ['HRS. EST. REST.', (r) => horas(r.horas_est_rest)],
+    ['FCH. EST. TERM.', (r) => fechaHora(r.fecha_est_termino), true],
+  ];
+  body.innerHTML = `
+    <div class="card-h"><div><h2>PROCESO DE EMBARQUE</h2>
+      <p class="muted small" style="margin:4px 0 0">Cada reporte registra la TN total embarcada a la nave al cierre; la app calcula el parcial, el ritmo por hora,
+      lo que resta y la fecha estimada de término. El cierre de un reporte es el inicio del siguiente.</p></div>
+      <div class="btns"><button class="btn" id="c-xls">Excel</button><button class="btn" id="c-pdf">PDF</button>
+      ${edit ? '<button class="btn primary" id="b-add">+ Nuevo reporte</button>' : ''}</div></div>
+    <div class="kpis" style="margin-bottom:16px">
+      <div class="kpi"><div class="l">TN total embarque</div><div class="v">${num(e.tn_embarcadas)}</div>
+        <div class="s">${prog ? `${num(frac >= 1 ? 100 : Math.floor(frac * 1000) / 10, 1)} % de ${num(prog, 0)} TN` : ''}</div>
+        ${prog ? `<div class="bar ${frac >= 1 ? 'ok' : ''}"><i style="width:${Math.min(100, frac * 100)}%"></i></div>` : ''}</div>
+      <div class="kpi"><div class="l">Reportes (cortes)</div><div class="v">${cortes.length}</div><div class="s">${u ? `último: ${fechaHora(u.fin)}` : ''}</div></div>
+      <div class="kpi"><div class="l">Ritmo promedio</div><div class="v">${num(tph)}</div><div class="s">TN por hora</div></div>
+      <div class="kpi"><div class="l">TN restantes</div><div class="v">${num(e.tn_restantes)}</div><div class="s">por embarcar</div></div>
+      <div class="kpi"><div class="l">Fecha est. término</div><div class="v" style="font-size:19px">${fechaHora(u?.fecha_est_termino)}</div><div class="s">${u?.horas_est_rest != null ? `faltan ${horas(u.horas_est_rest)} h` : ''}</div></div>
+      <div class="kpi"><div class="l">Draft SGS</div><div class="v">${num(e.tn_draft_sgs)}</div><div class="s">Dif.: ${num(e.tn_draft_sgs != null && e.tn_embarcadas != null ? e.tn_draft_sgs - e.tn_embarcadas : null)}</div></div>
+    </div>
+    ${!cortes.length ? '<div class="empty">Aún no hay reportes de embarque. Registre el 1er reporte con su inicio, cierre y la TN total embarcada al cierre.</div>' : `
+    <div class="grid g2" style="margin-bottom:16px">
+      <div class="card"><div class="card-h"><h3>TN por reporte y acumulado</h3><span class="muted small">embarque a la nave</span></div><div class="chart-box"><canvas id="c-tn"></canvas></div></div>
+      <div class="card"><div class="card-h"><h3>Ritmo por reporte</h3><span class="muted small">TN por hora de cada reporte y promedio acumulado</span></div><div class="chart-box"><canvas id="c-ritmo"></canvas></div></div>
+    </div>
+    <div class="table-wrap" style="max-height:none"><table class="matriz cortes" style="--n:${cortes.length + vacios.length}">
+      <colgroup><col class="c-lab">${[...cortes, ...vacios].map(() => '<col class="c-rep">').join('')}</colgroup>
+      <thead><tr><th class="lab">PROCESO DE EMBARQUE</th>${cortes.map((r) => `<th class="rep"><span class="btn sm" style="pointer-events:none">${ordinal(r.numero)} REPORTE</span></th>`).join('')}${vacios.map((n) => `<th class="rep vacio"><span>${ordinal(n)} REPORTE</span></th>`).join('')}</tr></thead>
+      <tbody>${filas.map(([l, f, fuerte]) => `<tr${fuerte ? ' class="fuerte"' : ''}><th class="lab">${l}</th>${cortes.map((r) => `<td class="rep">${f(r)}</td>`).join('')}${vacios.map(() => '<td class="rep vacio">·</td>').join('')}</tr>`).join('')}</tbody>
+      ${edit ? `<tfoot><tr><td class="lab"></td>${cortes.map((r, i) => `<td class="rep"><div class="btns" style="justify-content:center;flex-wrap:nowrap"><button class="btn sm" data-r="${r.id}" title="Editar el reporte">Editar</button>${i === cortes.length - 1 ? `<button class="btn sm danger" data-del="${r.id}" title="Eliminar este reporte">Eliminar</button>` : ''}</div></td>`).join('')}${vacios.map((n, i) => `<td class="rep vacio">${i === 0 ? '<button class="btn sm primary" data-nuevo="1">+ Registrar</button>' : ''}</td>`).join('')}</tr></tfoot>` : ''}
+    </table></div>`}
+    <div class="card-h" style="margin-top:22px"><h3>Etapas (status)</h3>${edit ? '<button class="btn" id="b-etapa">+ Etapa</button>' : ''}</div>
+    ${tabla([
+      { t: 'Status', k: 'nombre' }, { t: 'Inicio', f: (x) => fechaHora(x.inicio) }, { t: 'Fin', f: (x) => fechaHora(x.fin) },
+      { t: 'Tiempo', f: (x) => horas(x.horas) }, { t: 'Observación', k: 'observacion' },
+      { t: '', f: (x) => (edit ? `<button class="btn sm" data-et="${x.id}">Editar</button>` : '') },
+    ], e.etapas, { empty: 'Sin etapas registradas (ej. 1ETB, 2ETB)', foot: ['Total', '', '', horas(e.horas_etapas)] })}`;
+  if (cortes.length) {
+    const c = colores();
+    const etiquetas = cortes.map((r) => `${ordinal(r.numero)} rep.`);
+    chart($('#c-tn'), {
+      data: { labels: etiquetas, datasets: [
+        { type: 'bar', label: 'TN parcial', data: cortes.map((r) => r.tn_parcial), backgroundColor: c.serie[0], borderRadius: 4 },
+        { type: 'line', label: 'TN acumulada', data: cortes.map((r) => r.tn_total), borderColor: c.serie[1], backgroundColor: c.serie[1], tension: 0.25 },
+        ...(prog ? [{ type: 'line', label: 'Programado', data: cortes.map(() => prog), borderColor: c.texto, borderDash: [5, 4], pointRadius: 0, borderWidth: 1 }] : []),
+      ] },
+      options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
+    });
+    chart($('#c-ritmo'), {
+      type: 'line',
+      data: { labels: etiquetas, datasets: [
+        { label: 'TN por hora (reporte)', data: cortes.map((r) => r.tn_x_hora), borderColor: c.serie[2], backgroundColor: c.serie[2], tension: 0.25 },
+        { label: 'TN por hora (promedio)', data: cortes.map((r) => r.tn_x_hora_total), borderColor: c.serie[3], backgroundColor: c.serie[3], borderDash: [6, 4], tension: 0.25 },
+      ] },
+      options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
+    });
+  }
+  const nuevoRep = () => reporteModal({ tipo: 'embarque', numero: (cortes[cortes.length - 1]?.numero || 0) + 1, inicio: cortes[cortes.length - 1]?.fin || '' }, ctx.rerender, true);
+  $('#b-add', body)?.addEventListener('click', nuevoRep);
+  $('#b-etapa', body)?.addEventListener('click', () => etapaModal(null, ctx.rerender));
+  body.addEventListener('click', async (ev) => {
+    if (ev.target.closest('[data-nuevo]')) return nuevoRep();
+    const et = ev.target.closest('[data-et]')?.dataset.et;
+    if (et) return etapaModal(e.etapas.find((x) => x.id === Number(et)), ctx.rerender);
+    const id = ev.target.closest('[data-r]')?.dataset.r;
+    if (id) return reporteModal(cortes.find((r) => r.id === Number(id)), ctx.rerender, false);
+    const del = ev.target.closest('[data-del]')?.dataset.del;
+    if (del) {
+      const r = cortes.find((x) => x.id === Number(del));
+      if (!(await confirmar(`¿Eliminar el ${ordinal(r.numero)} reporte de embarque?`))) return;
+      try { await api(`/reportes/${r.id}`, { method: 'DELETE' }); ctx.rerender(); } catch (err) { toast(err.message, true); }
+    }
+  });
+  const op = state.ops.find((o) => o.id === state.opId), base = op?.nombre || `${op?.nave} - ORDEN ${op?.orden}`;
+  $('#c-xls', body).onclick = async () => { const { exportarCortes } = await import('./excel.js?v=__V__'); descargarBlob(await exportarCortes(op, 'embarque', cortes, ordinal), `${base} - REPORTES EMBARQUE.xlsx`); };
+  $('#c-pdf', body).onclick = async () => { const { pdfCortes } = await import('./pdf.js?v=__V__'); descargarBlob(await pdfCortes(await api(`/operaciones/${state.opId}`), 'embarque', cortes, ordinal), `${base} - REPORTES EMBARQUE.pdf`); };
 }
 
 async function verViajes(proceso, r) {
