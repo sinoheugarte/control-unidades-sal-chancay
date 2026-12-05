@@ -251,3 +251,40 @@ export async function pdfCortes(op, proceso, cortes, ordinal) {
   piePaginas(doc, op);
   return blob(doc);
 }
+
+/** PDF de los cuadros de la pantalla Transportistas: Participación en la operación y/o Detallado por vueltas (TN). */
+export async function pdfParticipacion(op, filas, partes = ['participacion', 'vueltas']) {
+  const { COLS_PARTICIPACION, valorParticipacion, vueltasUsadas } = await import('./excel.js?v=__V__');
+  const doc = nuevoDoc('a4');
+  const estilo = { styles: { fontSize: 7, cellPadding: 1, lineColor: [200, 200, 200], lineWidth: 0.1 }, headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle', fontSize: 6.5 },
+    footStyles: { fillColor: [235, 240, 246], textColor: 0, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [247, 249, 252] }, margin: { left: 8, right: 8, bottom: 12 }, showFoot: 'lastPage', showHead: 'everyPage' };
+  const s = (k) => filas.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+  const sub = (y) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90); doc.text(`${op.nave} · Orden ${op.orden} · ${sede().titulo} · TN programadas ${n3(op.tn_programadas || 0)}`, 10, y); doc.setTextColor(0); return y + 3; };
+  let primera = true;
+  if (partes.includes('participacion')) {
+    const y = sub(await encabezado(doc, op, 'PARTICIPACIÓN EN LA OPERACIÓN'));
+    const fmt = (x, k, f) => { const v = valorParticipacion(x, k); return v == null || v === '' ? '' : f === 'n' ? n3(v) : String(v); };
+    doc.autoTable({ ...estilo, startY: y + 2,
+      head: [COLS_PARTICIPACION.map((c) => c[0])],
+      body: filas.map((x) => COLS_PARTICIPACION.map(([, k, , f]) => fmt(x, k, f))),
+      foot: [COLS_PARTICIPACION.map(([, k, , f], i) => (i === 0 ? 'TOTAL' : k === 'ruc' ? String(filas.length) : ['tn_prom_unidad', 'observacion', 'reporte_confirmado'].includes(k) ? '' : f === 'n' ? n3(s(k)) : String(s(k))))],
+      columnStyles: Object.fromEntries(COLS_PARTICIPACION.map(([, k, , f], i) => [i, { halign: f ? 'right' : 'left', ...(i === 0 ? { cellWidth: 58 } : k === 'observacion' ? { cellWidth: 26 } : k === 'ruc' ? { cellWidth: 19 } : {}) }])) });
+    primera = false;
+  }
+  if (partes.includes('vueltas')) {
+    if (!primera) doc.addPage();
+    const V = vueltasUsadas(filas);
+    const y = sub(await encabezado(doc, op, 'DETALLADO POR VUELTAS (TN)'));
+    doc.autoTable({ ...estilo, startY: y + 2,
+      head: [['RAZON SOCIAL', ...V.map(([n]) => n.toUpperCase()), 'TOTAL TN']],
+      body: filas.map((x) => [x.razon_social, ...V.map(([, i]) => (x.vueltas[i].tn == null ? '' : n3(x.vueltas[i].tn))), n3(x.tn_aprox || 0)]),
+      foot: [['TOTAL', ...V.map(([, i]) => n3(filas.reduce((a, x) => a + (x.vueltas[i].tn || 0), 0))), n3(s('tn_aprox'))]],
+      columnStyles: Object.fromEntries([[0, { halign: 'left', cellWidth: 70 }], ...V.map((_, i) => [i + 1, { halign: 'right' }]), [V.length + 1, { halign: 'right', fontStyle: 'bold' }]]),
+      didParseCell: (h) => { if (h.section === 'body' && h.column.index > 0 && h.column.index <= V.length && filas[h.row.index]?.vueltas[V[h.column.index - 1][1]]?.manual) h.cell.styles.fontStyle = 'bold'; } });
+    doc.setFontSize(7); doc.setTextColor(110);
+    doc.text('Cada vuelta = unidades solicitadas × TN prom. por unidad (acumulado), hasta completar las TN programadas. En negrita: vueltas fijadas a mano.', 10, doc.lastAutoTable.finalY + 6);
+    doc.setTextColor(0);
+  }
+  piePaginas(doc, op);
+  return blob(doc);
+}

@@ -272,7 +272,8 @@ export async function vTransportistas(view, ctx) {
     <div class="card"><div class="card-h"><h3>Avance por transportista</h3><span class="muted small">TN final vs. TN aprox. planificadas</span></div>
       <div class="chart-box" style="height:${Math.max(160, 40 + part.length * 34)}px"><canvas id="ch-avt"></canvas></div></div>
   <div class="card"><div class="card-h"><h2>Participación en la operación</h2>
-      <div class="btns"><button class="btn" id="b-all-xls">Todos los reportes (Excel)</button><button class="btn" id="b-all-pdf">Todos los reportes (PDF)</button>
+      <div class="btns"><button class="btn" id="b-part-xls" title="Exportar este cuadro a Excel">Cuadro (Excel)</button><button class="btn" id="b-part-pdf" title="Exportar este cuadro a PDF">Cuadro (PDF)</button>
+      <button class="btn" id="b-all-xls">Todos los reportes (Excel)</button><button class="btn" id="b-all-pdf">Todos los reportes (PDF)</button>
       ${edit ? '<button class="btn" id="b-part">+ Agregar transportista</button>' : ''}</div></div>
     ${tabla([
       // Columnas de la hoja TRANSPORTISTAS del Excel (C a N; TRANSPORTE, columna B, sigue oculta)
@@ -297,7 +298,8 @@ export async function vTransportistas(view, ctx) {
   <div class="card"><div class="card-h"><div><h2>Detallado por vueltas (TN)</h2>
       <p class="muted small" style="margin:4px 0 0">Calculado hasta completar las <strong>${num(tab.operacion?.tn_programadas)} TN programadas</strong>: cada vuelta = unidades solicitadas × TN prom. por unidad (acumulado);
       en la última vuelta, de más a menos unidades, cada transportista suma lo que falta (hasta su vuelta completa) y, cubierto lo programado, los siguientes ya no hacen esa vuelta.
-      TOTAL TN = "Total aprox. TN". Las vueltas en <strong>negrita</strong> fueron fijadas a mano.</p></div></div>
+      TOTAL TN = "Total aprox. TN". Las vueltas en <strong>negrita</strong> fueron fijadas a mano.</p></div>
+      <div class="btns"><button class="btn" id="b-vue-xls">Excel</button><button class="btn" id="b-vue-pdf">PDF</button></div></div>
     ${tabla([
       { t: 'Razón social', f: (x) => `<strong>${esc(x.razon_social)}</strong>` },
       ...NOMBRES_VUELTA.map((nom, i) => ({ t: nom, n: 1, f: (x) => { const v = x.vueltas[i]; return v.tn === null ? '' : v.manual ? `<strong>${num(v.tn)}</strong>` : num(v.tn); } })),
@@ -325,6 +327,19 @@ export async function vTransportistas(view, ctx) {
       options: { indexAxis: 'y', plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (x) => `${x.dataset.label}: ${num(x.raw)} TN` } } }, scales: { x: { beginAtZero: true }, y: { grid: { display: false } } } },
     });
   }
+  // Exportar los cuadros (funciona aunque aún no haya viajes)
+  const exportarCuadro = async (tipo, partes) => {
+    const op = tab.operacion, nombre = state.ops.find((o) => o.id === op.id)?.nombre || op.nombre, base = nombre || `REPORTE DE CONTROL UNIDADES SAL - ${op.nave} - ORDEN ${op.orden}`;
+    const nom = partes.length > 1 ? 'TRANSPORTISTAS - PARTICIPACION Y VUELTAS' : partes[0] === 'vueltas' ? 'DETALLADO POR VUELTAS' : 'PARTICIPACION EN LA OPERACION';
+    try {
+      if (tipo === 'xls') { const { exportarParticipacion } = await import('./excel.js?v=__V__'); descargarBlob(await exportarParticipacion(op, res, partes), `${base} - ${nom}.xlsx`); }
+      else { const { pdfParticipacion } = await import('./pdf.js?v=__V__'); descargarBlob(await pdfParticipacion(op, res, partes), `${base} - ${nom}.pdf`); }
+    } catch (e) { toast(e.message, true); }
+  };
+  $('#b-part-xls')?.addEventListener('click', () => exportarCuadro('xls', ['participacion', 'vueltas']));
+  $('#b-part-pdf')?.addEventListener('click', () => exportarCuadro('pdf', ['participacion']));
+  $('#b-vue-xls')?.addEventListener('click', () => exportarCuadro('xls', ['vueltas']));
+  $('#b-vue-pdf')?.addEventListener('click', () => exportarCuadro('pdf', ['vueltas']));
   $('#b-new')?.addEventListener('click', () => registrarTransportistaModal(ctx.rerender));
   $('#b-hab')?.addEventListener('click', () => registrarHabituales(ctx.rerender));
   $('#b-part')?.addEventListener('click', () => partModal(null, todos.filter((t) => !res.some((r) => r.transportista_id === t.id)), ctx.rerender));

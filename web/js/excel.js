@@ -969,3 +969,64 @@ export async function exportarCortes(op, proceso, cortes, ordinal) {
   }
   return blob(wb);
 }
+
+/* ---------------- Participación en la operación y Detallado por vueltas (pantalla Transportistas) ---------------- */
+export const COLS_PARTICIPACION = [
+  ['RAZON SOCIAL', 'razon_social', 44], ['RUC', 'ruc', 13], ['UNIDADES SOLICITADAS', 'unidades_solicitadas', 12, 'i'], ['UNIDADES EN LISTA', 'unidades_en_lista', 11, 'i'],
+  ['TN PROM. X UNIDAD', 'tn_prom_unidad', 11, 'n'], ['VIAJES APROX.', 'viajes_aprox', 10, 'i'], ['TOTAL APROX. TN', 'tn_aprox', 13, 'n'],
+  ['UNIDADES ACTIVAS', 'unidades_activas', 10, 'i'], ['VIAJES REALIZADOS', 'viajes_realizados', 11, 'i'], ['TOTAL FINAL TN', 'tn_final', 13, 'n'],
+  ['OBSERVACION', 'observacion', 22], ['REPORTE CONFIRMADO', 'reporte_confirmado', 12],
+];
+/** Valor de una celda del cuadro de participación. */
+export const valorParticipacion = (x, k) => (k === 'observacion' ? x.observacion || x.observacion_calc || ''
+  : k === 'reporte_confirmado' ? (x.reporte_confirmado ? 'SI' : 'NO') : x[k] ?? null);
+/** Vueltas con algún valor (columnas a mostrar en el detallado). */
+export const vueltasUsadas = (filas) => C.NOMBRES_VUELTA.map((n, i) => [n, i]).filter(([, i]) => filas.some((x) => x.vueltas?.[i]?.tn != null));
+
+/**
+ * Libro con los cuadros de la pantalla Transportistas: "PARTICIPACION" y/o "VUELTAS" (Detallado por vueltas, TN).
+ * Funciona aunque aún no haya viajes (sólo con las unidades solicitadas).
+ */
+export async function exportarParticipacion(op, filas, partes = ['participacion', 'vueltas']) {
+  const wb = new (XL().Workbook)();
+  wb.creator = op.empresa || 'Control de Unidades';
+  const logo = await logoBase64();
+  const titulo = (ws, txt, ancho) => {
+    if (logo) ws.addImage(wb.addImage({ base64: logo, extension: 'png' }), { tl: { col: 0.1, row: 0.1 }, ext: { width: 110, height: 62 } });
+    ws.getCell('B1').value = (op.empresa || 'PACIFICO DESPACHOS S.A.C.').trim(); ws.getCell('B1').font = { bold: true, size: 13, color: { argb: AZUL } };
+    ws.getCell('B2').value = `${txt} — ${op.nave} / ORDEN ${op.orden}`; ws.getCell('B2').font = { bold: true, size: 11 };
+    ws.getCell('B3').value = `${sede().titulo} · TN programadas: ${Number(op.tn_programadas || 0).toLocaleString('en-US', { minimumFractionDigits: 3 })}`; ws.getCell('B3').font = { size: 9, color: { argb: 'FF5E6B7C' } };
+    ws.getColumn(1).width = Math.max(ws.getColumn(1).width || 0, ancho);
+  };
+  if (partes.includes('participacion')) {
+    const ws = wb.addWorksheet('PARTICIPACION', { views: [{ state: 'frozen', ySplit: 5 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    COLS_PARTICIPACION.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; });
+    titulo(ws, 'PARTICIPACIÓN EN LA OPERACIÓN', 44);
+    ws.getRow(5).values = COLS_PARTICIPACION.map((c) => c[0]); cabecera(ws.getRow(5));
+    for (const x of filas) {
+      const r = ws.addRow(COLS_PARTICIPACION.map(([, k]) => valorParticipacion(x, k)));
+      COLS_PARTICIPACION.forEach(([, , , f], i) => { const c = r.getCell(i + 1); c.border = borde; c.font = { size: 9 }; if (f === 'n') c.numFmt = FMT.n; if (f === 'i') c.numFmt = '#,##0'; });
+    }
+    const s = (k) => rd(filas.reduce((a, x) => a + (Number(x[k]) || 0), 0));
+    const t = ws.addRow(COLS_PARTICIPACION.map(([, k], i) => (i === 0 ? 'TOTAL' : k === 'ruc' ? filas.length : k === 'tn_prom_unidad' || k === 'observacion' || k === 'reporte_confirmado' ? null : s(k))));
+    COLS_PARTICIPACION.forEach(([, , , f], i) => { const c = t.getCell(i + 1); c.font = { bold: true, size: 9 }; c.border = { top: { style: 'thin' }, bottom: { style: 'double' } }; if (f === 'n') c.numFmt = FMT.n; if (f === 'i') c.numFmt = '#,##0'; });
+    autoFiltro(ws, 5, 1, COLS_PARTICIPACION.length, 5 + filas.length);
+  }
+  if (partes.includes('vueltas')) {
+    const V = vueltasUsadas(filas);
+    const ws = wb.addWorksheet('VUELTAS', { views: [{ state: 'frozen', ySplit: 5, xSplit: 1 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
+    ws.getColumn(1).width = 44; V.forEach((_, i) => { ws.getColumn(i + 2).width = 12; }); ws.getColumn(V.length + 2).width = 14;
+    titulo(ws, 'DETALLADO POR VUELTAS (TN)', 44);
+    ws.getRow(5).values = ['RAZON SOCIAL', ...V.map(([n]) => n.toUpperCase()), 'TOTAL TN']; cabecera(ws.getRow(5));
+    for (const x of filas) {
+      const r = ws.addRow([x.razon_social, ...V.map(([, i]) => x.vueltas[i].tn ?? null), x.tn_aprox ?? 0]);
+      r.eachCell({ includeEmpty: true }, (c, j) => { if (j > V.length + 2) return; c.border = borde; c.font = { size: 9, bold: j === V.length + 2 || (j > 1 && !!x.vueltas[V[j - 2]?.[1]]?.manual) }; if (j > 1) c.numFmt = FMT.n; });
+    }
+    const t = ws.addRow(['TOTAL', ...V.map(([, i]) => rd(filas.reduce((a, x) => a + (x.vueltas[i].tn || 0), 0))), rd(filas.reduce((a, x) => a + (x.tn_aprox || 0), 0))]);
+    t.eachCell((c, j) => { c.font = { bold: true, size: 9 }; c.border = { top: { style: 'thin' }, bottom: { style: 'double' } }; if (j > 1) c.numFmt = FMT.n; });
+    autoFiltro(ws, 5, 1, V.length + 2, 5 + filas.length);
+    ws.getCell(`A${t.number + 2}`).value = 'Cada vuelta = unidades solicitadas × TN prom. por unidad (acumulado), hasta completar las TN programadas. En negrita: vueltas fijadas a mano.';
+    ws.getCell(`A${t.number + 2}`).font = { italic: true, size: 8, color: { argb: 'FF5E6B7C' } };
+  }
+  return blob(wb);
+}
