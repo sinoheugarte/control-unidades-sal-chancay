@@ -65,7 +65,7 @@ export function montarFotos(dlg) {
     e.target.value = '';
     guardarDesc();
     for (const a of archivos) {
-      if (fotos.length >= 24) { toast('Máximo 24 fotos', true); break; }
+      if (fotos.length >= MAX_FOTOS) { toast(`Máximo ${MAX_FOTOS} fotos`, true); break; }
       try { fotos.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, ...(await reducirFoto(a)) }); } catch { toast(`No se pudo leer ${a.name}`, true); }
     }
     pintar();
@@ -84,15 +84,18 @@ export const htmlFotos = (detalle) => `<h3 style="margin:14px 0 6px">Fotos de la
       <div class="fotos-lista" id="fin-fotos-lista"></div>`;
 
 /** Lee una foto, corrige su tamaño (máx. 1600 px) y la devuelve como JPEG en base64 con sus dimensiones. */
+/** Máximo de fotos del registro fotográfico (4 por diapositiva). */
+export const MAX_FOTOS = 50;
 async function reducirFoto(archivo) {
   const url = URL.createObjectURL(archivo);
   try {
     const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
-    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+    // 1280 px de lado y calidad 0.82: con hasta 50 fotos los archivos (PPTX, HTML, PDF, video) no pesan demasiado
+    const k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight));
     const w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(im, 0, 0, w, h);
-    return { src: c.toDataURL('image/jpeg', 0.85), w, h };
+    return { src: c.toDataURL('image/jpeg', 0.82), w, h };
   } finally { URL.revokeObjectURL(url); }
 }
 

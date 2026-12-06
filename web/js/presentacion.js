@@ -99,9 +99,9 @@ export function construirDiapositivas(d, fotos = []) {
         ...e.reportes.map((r) => [`${r.numero}° reporte`, fechaHora(r.inicio), fechaHora(r.fin), n2(r.tn_parcial), n2(r.tn_x_hora)])],
       total: ['TN embarcadas', '', '', n2(e.tn_embarcadas), ''] });
   }
-  // Registro fotográfico: 1 foto por diapositiva (hasta 6) o 2 por diapositiva si son más
+  // Registro fotográfico: 4 fotos por diapositiva (cuadrícula de 2 × 2)
   if (fotos.length) {
-    const porDiapo = fotos.length > 6 ? 2 : 1, grupos = [];
+    const porDiapo = 4, grupos = [];
     for (let k = 0; k < fotos.length; k += porDiapo) grupos.push(fotos.slice(k, k + porDiapo));
     grupos.forEach((g, k) => S.push({ tipo: 'fotos', titulo: 'Registro fotográfico', sub: grupos.length > 1 ? `${k + 1} de ${grupos.length}` : '', fotos: g }));
   }
@@ -150,15 +150,17 @@ function pintarDiapositiva(ctx, s, i, total, op, logo, imgs) {
     });
   } else if (s.tipo === 'fotos') {
     // fotos ajustadas a su recuadro (sin recortar), con marco redondeado y su descripción debajo
-    const n = s.fotos.length, gap = 50, y0 = 250, alto = H - y0 - 150, ancho = (W - 160 - gap * (n - 1)) / n;
+    // hasta 4 por diapositiva: 1 o 2 en una fila; 3 o 4 en cuadrícula de 2 × 2
+    const n = s.fotos.length, cols = n === 1 ? 1 : 2, filas = n > 2 ? 2 : 1, gap = 40, y0 = 240, altoT = H - y0 - 120;
+    const ancho = (W - 160 - gap * (cols - 1)) / cols, alto = (altoT - gap * (filas - 1)) / filas;
     s.fotos.forEach((f, k) => {
       const im = imgs[f.src]; if (!im) return;
-      const bx = 80 + k * (ancho + gap), hDesc = f.desc ? 60 : 0;
+      const bx = 80 + (k % cols) * (ancho + gap), by = y0 + Math.floor(k / cols) * (alto + gap), hDesc = f.desc ? (filas > 1 ? 44 : 60) : 0;
       const esc = Math.min(ancho / im.width, (alto - hDesc) / im.height), w = im.width * esc, h = im.height * esc;
-      const x = bx + (ancho - w) / 2, y = y0 + (alto - hDesc - h) / 2;
+      const x = bx + (ancho - w) / 2, y = by + (alto - hDesc - h) / 2;
       ctx.save(); ctx.shadowColor = 'rgba(15,27,45,.28)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; caja(ctx, x - 8, y - 8, w + 16, h + 16, '#fff', 20); ctx.restore();
       ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.clip(); ctx.drawImage(im, x, y, w, h); ctx.restore();
-      if (f.desc) texto(ctx, f.desc, bx + ancho / 2, y + h + 56, { size: 32, color: '#17212f', bold: true, align: 'center', max: ancho });
+      if (f.desc) texto(ctx, f.desc, bx + ancho / 2, y + h + (filas > 1 ? 40 : 56), { size: filas > 1 ? 26 : 32, color: '#17212f', bold: true, align: 'center', max: ancho });
     });
   } else if (s.tipo === 'grafico' && imgs[s.img]) {
     const im = imgs[s.img]; const maxW = W - 160, maxH = H - 340; const k = Math.min(maxW / im.width, maxH / im.height);
@@ -322,13 +324,14 @@ export async function pptxPresentacion(slides, op) {
         sl.addText(v, { x: x + 0.25, y: y + 0.6, w: 3.4, h: 0.8, fontSize: 30, bold: true, color: '17212F' });
       });
     } else if (s.tipo === 'fotos') {
-      const n = s.fotos.length, gap = 0.4, y0 = 1.6, alto = 5.2, ancho = (12.33 - gap * (n - 1)) / n;
+      const n = s.fotos.length, cols = n === 1 ? 1 : 2, filas = n > 2 ? 2 : 1, gap = 0.3, y0 = 1.5, altoT = 5.5;
+      const ancho = (12.33 - gap * (cols - 1)) / cols, alto = (altoT - gap * (filas - 1)) / filas;
       s.fotos.forEach((f, k) => {
-        const bx = 0.5 + k * (ancho + gap), hDesc = f.desc ? 0.45 : 0;
+        const bx = 0.5 + (k % cols) * (ancho + gap), by = y0 + Math.floor(k / cols) * (alto + gap), hDesc = f.desc ? 0.38 : 0;
         const esc = Math.min(ancho / f.w, (alto - hDesc) / f.h), w = f.w * esc, h = f.h * esc;
-        const x = bx + (ancho - w) / 2, y = y0 + (alto - hDesc - h) / 2;
+        const x = bx + (ancho - w) / 2, y = by + (alto - hDesc - h) / 2;
         sl.addImage({ data: f.src, x, y, w, h, rounding: false });
-        if (f.desc) sl.addText(f.desc, { x: bx, y: y + h + 0.05, w: ancho, h: 0.4, fontSize: 14, bold: true, color: '17212F', align: 'center' });
+        if (f.desc) sl.addText(f.desc, { x: bx, y: y + h + 0.02, w: ancho, h: 0.34, fontSize: filas > 1 ? 11 : 14, bold: true, color: '17212F', align: 'center' });
       });
     } else if (s.tipo === 'grafico') {
       sl.addImage({ data: s.img, x: 0.9, y: 1.6, w: 11.5, h: 11.5 * (760 / 1600) });

@@ -111,10 +111,10 @@ export function diapositivas(A) {
   if (A.tt.total) S.push({ id: 'puerto', titulo: 'Atención en puerto', eyebrow: 'TIEMPOS', notas: A.hallazgos[6] || '' });
   S.push({ id: 'balance', titulo: 'Balance y control de pesos', eyebrow: 'TRAZABILIDAD', notas: A.hallazgos[7] || '' });
   S.push({ id: 'hallazgos', titulo: 'Hallazgos y recomendaciones', eyebrow: 'ANÁLISIS', notas: [...A.hallazgos, ...A.recomendaciones].join(' ') });
-  // Registro fotográfico (fotos cargadas al generar el informe): 1 por diapositiva hasta 6, si no 2
+  // Registro fotográfico (fotos cargadas al generar el informe): 4 por diapositiva (cuadrícula de 2 × 2)
   const F = A.fotos || [];
   if (F.length) {
-    const por = F.length > 6 ? 2 : 1, n = Math.ceil(F.length / por);
+    const por = 4, n = Math.ceil(F.length / por);
     for (let k = 0; k < n; k++) S.push({ id: 'fotos', titulo: 'Registro fotográfico', eyebrow: n > 1 ? `EN CAMPO · ${k + 1} DE ${n}` : 'EN CAMPO',
       fotos: F.slice(k * por, k * por + por), notas: F.slice(k * por, k * por + por).map((f) => f.desc).filter(Boolean).join('. ') });
   }
@@ -207,19 +207,22 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
   const X = 110, Y = 320, AW = W - 220;
   if (s.id === 'fotos') {
     // Cada foto entra con un leve acercamiento y se ajusta completa (sin recortes) en su marco
-    const n = s.fotos.length, gap = 60, alto = H - Y - 150, ancho = (AW - gap * (n - 1)) / n;
+    // hasta 4 por diapositiva: 1 o 2 en una fila; 3 o 4 en cuadrícula de 2 × 2
+    const n = s.fotos.length, cols = n === 1 ? 1 : 2, filas = n > 2 ? 2 : 1, gap = 44, Y0 = Y - 40, altoT = H - Y0 - 120;
+    const ancho = (AW - gap * (cols - 1)) / cols, alto = (altoT - gap * (filas - 1)) / filas;
     s.fotos.forEach((f, k) => {
       const im = f.im; if (!im) return;
-      const a = fase(p, 0.1 + k * 0.12, 0.55 + k * 0.12), hDesc = f.desc ? 70 : 0;
+      const a = fase(p, 0.1 + k * 0.12, 0.55 + k * 0.12), hDesc = f.desc ? (filas > 1 ? 52 : 70) : 0;
       const esc = Math.min(ancho / im.width, (alto - hDesc) / im.height), w = im.width * esc, h = im.height * esc;
-      const bx = X + k * (ancho + gap), x = bx + (ancho - w) / 2, y = Y + (alto - hDesc - h) / 2 + (1 - a) * 40;
+      const bx = X + (k % cols) * (ancho + gap), by = Y0 + Math.floor(k / cols) * (alto + gap);
+      const x = bx + (ancho - w) / 2, y = by + (alto - hDesc - h) / 2 + (1 - a) * 40;
       ctx.save(); ctx.globalAlpha = a;
       ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 20; rr(ctx, x - 10, y - 10, w + 20, h + 20, 26); ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill();
       ctx.shadowColor = 'transparent'; rr(ctx, x, y, w, h, 18); ctx.clip();
       const z = 1.06 - 0.06 * p; // acercamiento suave (efecto Ken Burns)
       ctx.drawImage(im, x - (w * (z - 1)) / 2, y - (h * (z - 1)) / 2, w * z, h * z);
       ctx.restore();
-      if (f.desc) txt(ctx, f.desc, bx + ancho / 2, y + h + 62, { size: 34, peso: 700, align: 'center', max: ancho, alpha: fase(p, 0.35 + k * 0.12, 0.7 + k * 0.12) });
+      if (f.desc) txt(ctx, f.desc, bx + ancho / 2, y + h + (filas > 1 ? 44 : 62), { size: filas > 1 ? 28 : 34, peso: 700, align: 'center', max: ancho, alpha: fase(p, 0.35 + k * 0.12, 0.7 + k * 0.12) });
     });
   } else if (s.id === 'cifras') {
     const it = [['TN programadas', t.tn_programadas, n3, 'meta de la operación', C.azul], sede().despacho ? ['TN despachadas', t.tn_despacho, n3, `planta ${sede().origenCorto}`, C.cian] : ['TN restantes', Math.max(0, t.tn_rest_acopio || 0), n3, `por recibir en ${sede().puertoCorto}`, C.cian],
