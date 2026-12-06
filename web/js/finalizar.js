@@ -2,13 +2,15 @@
 // SharePoint, marca la operación como FINALIZADA y envía el correo con los enlaces.
 import { api, esc, toast, modal } from './core.js?v=__V__';
 import * as G from './graph.js?v=__V__';
+import { seccionFotos, SECCIONES_FOTOS } from './calc.js?v=__V__';
 import { construirDiapositivas, pptxPresentacion, imagenesDiapositivas, htmlPresentacion, videoPresentacion, formatoVideo } from './presentacion.js?v=__V__';
 
 export async function abrirFinalizar(op, despues) {
   const { predeterminados, usuarios } = await api('/finalizacion/destinatarios');
   // Transportistas con viajes cuyo reporte aún no está confirmado
   try { await api(`/operaciones/${op.id}/confirmaciones/sincronizar`, { method: 'POST' }); } catch { /* */ }
-  const sinConfirmar = ((await api(`/operaciones/${op.id}/tablero`)).transportistas || []).filter((t) => t.viajes_realizados > 0 && !t.reporte_confirmado);
+  const tab = await api(`/operaciones/${op.id}/tablero`);
+  const sinConfirmar = (tab.transportistas || []).filter((t) => t.viajes_realizados > 0 && !t.reporte_confirmado);
   const marcados = new Set(predeterminados);
   const extra = predeterminados.filter((e) => !usuarios.some((u) => u.email === e));
   const video = formatoVideo();
@@ -47,16 +49,17 @@ export async function abrirFinalizar(op, despues) {
       await ejecutar(op, { para, mensaje: d.mensaje, guardar: d.guardar, pptx: d.pptx, html: d.html, video: d.video && !!video, avisoCorreo, fotos: lista }, despues);
     },
   });
-  const fotos = montarFotos(dlg);
+  const fotos = montarFotos(dlg, tab);
 }
 
 /** Selector de fotos dentro de un diálogo (botón #fin-fotos, lista #fin-fotos-lista). Devuelve el arreglo vivo de fotos. */
-export function montarFotos(dlg) {
+export function montarFotos(dlg, d = null) {
   const fotos = [];
+  const seccion = seccionFotos(d); // proceso de acopio o de embarque según la fecha de la foto
   const pintar = () => {
     dlg.querySelector('#fin-fotos-n').textContent = fotos.length ? `${fotos.length} foto${fotos.length > 1 ? 's' : ''}` : 'Ninguna foto';
     dlg.querySelector('#fin-fotos-lista').innerHTML = fotos.map((f) => `<div class="foto-it"><img src="${f.src}" alt="">
-      <small class="foto-fecha" title="${f.fechaExif ? 'Fecha en que se tomó la foto' : 'Fecha del archivo (la foto no trae fecha de toma)'}">${fechaFoto(f.fecha)}</small>
+      <small class="foto-fecha" title="${f.fechaExif ? 'Fecha en que se tomó la foto' : 'Fecha del archivo (la foto no trae fecha de toma)'}">${fechaFoto(f.fecha)} · <b class="foto-sec ${seccion(f.fecha)}">${SECCIONES_FOTOS[seccion(f.fecha)].replace('Proceso de ', '')}</b></small>
       <input name="foto:${f.id}" placeholder="Descripción (opcional)" maxlength="80" value="${esc(f.desc || '')}">
       <button type="button" class="btn sm" data-quitar="${f.id}" title="Quitar">✕</button></div>`).join('');
   };
@@ -122,7 +125,7 @@ async function fechaDeFoto(archivo) {
 }
 /** Bloque HTML del selector de fotos. */
 export const htmlFotos = (detalle) => `<h3 style="margin:14px 0 6px">Fotos de la operación <span class="muted small" style="font-weight:500">(opcional)</span></h3>
-      <p class="muted small" style="margin:0 0 8px">${detalle} Se ordenan por la fecha en que se tomaron.</p>
+      <p class="muted small" style="margin:0 0 8px">${detalle} Se ordenan por la fecha en que se tomaron y se separan en proceso de acopio y de embarque (las tomadas desde el inicio del embarque).</p>
       <div class="fotos-sel"><label class="btn sm"><input type="file" id="fin-fotos" accept="image/*" multiple hidden>📷 Agregar fotos</label>
         <span class="muted small" id="fin-fotos-n">Ninguna foto</span></div>
       <div class="fotos-lista" id="fin-fotos-lista"></div>`;

@@ -2,6 +2,7 @@
 // PDF, PowerPoint (también para importar en Canva) y video animado con música.
 // Todo se genera en el navegador a partir del tablero de la operación.
 import { logoBase64 } from './excel.js?v=__V__';
+import { seccionFotos, diapositivasFotos } from './calc.js?v=__V__';
 import { sede } from './sede.js?v=__V__';
 
 const W = 1920, H = 1080;
@@ -114,9 +115,9 @@ export function diapositivas(A) {
   // Registro fotográfico (fotos cargadas al generar el informe): 4 por diapositiva (cuadrícula de 2 × 2)
   const F = A.fotos || [];
   if (F.length) {
-    const por = 4, n = Math.ceil(F.length / por);
-    for (let k = 0; k < n; k++) S.push({ id: 'fotos', titulo: 'Registro fotográfico', eyebrow: n > 1 ? `EN CAMPO · ${k + 1} DE ${n}` : 'EN CAMPO',
-      fotos: F.slice(k * por, k * por + por), notas: F.slice(k * por, k * por + por).map((f) => f.desc).filter(Boolean).join('. ') });
+    // Por sección (proceso de acopio / de embarque, según la fecha de cada foto), 4 por diapositiva
+    for (const g of diapositivasFotos(F, A.seccion || (() => 'acopio'))) S.push({ id: 'fotos', titulo: 'Registro fotográfico',
+      eyebrow: `${g.nombre.toUpperCase()}${g.n > 1 ? ` · ${g.k} DE ${g.n}` : ''}`, fotos: g.fotos, notas: g.fotos.map((f) => f.desc).filter(Boolean).join('. ') });
   }
   S.push({ id: 'cierre', notas: 'Gracias.' });
   void t;
@@ -314,6 +315,7 @@ const cargarImg = (src) => new Promise((r) => { const i = new Image(); i.onload 
 async function preparar(d, fotos = []) {
   try { await document.fonts?.load(`800 40px Inter`); await document.fonts?.ready; } catch { /* */ }
   const A = analizar(d);
+  A.seccion = seccionFotos(d);
   A.fotos = (await Promise.all(fotos.map(async (f) => ({ ...f, im: await cargarImg(f.src) })))).filter((f) => f.im);
   const S = diapositivas(A);
   const G = graficos(A);

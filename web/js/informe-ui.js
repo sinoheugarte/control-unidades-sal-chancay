@@ -35,7 +35,7 @@ export async function abrirInforme(op) {
       setTimeout(() => generar(d, op, base, f, lista), 0);
     },
   });
-  const fotos = montarFotos(dlg);
+  const fotos = montarFotos(dlg, d);
   return dlg;
 }
 

@@ -528,7 +528,34 @@ function preacopio(op) {
   };
 }
 
+/**
+ * Sección del registro fotográfico según la fecha de la foto: desde que empieza el embarque (inicio de su primera
+ * etapa o reporte) es "embarque"; antes, "acopio". Sin datos de embarque todas son de acopio.
+ */
+const SECCIONES_FOTOS = { acopio: 'Proceso de acopio', embarque: 'Proceso de embarque' };
+function seccionFotos(d) {
+  const e = d?.embarque || {};
+  const inicios = [...(e.etapas || []), ...(e.reportes || [])].map((x) => toMs(x.inicio)).filter((x) => x !== null);
+  const embIni = inicios.length ? Math.min(...inicios) : null;
+  return (ms) => {
+    if (!ms || embIni === null) return 'acopio';
+    const reloj = ms - new Date(ms).getTimezoneOffset() * 60000; // misma escala que toMs (hora local como UTC)
+    return reloj >= embIni ? 'embarque' : 'acopio';
+  };
+}
+/** Fotos agrupadas por sección (acopio y luego embarque) y en diapositivas de 4. */
+function diapositivasFotos(fotos, seccion, porDiapo = 4) {
+  const out = [];
+  for (const sec of ['acopio', 'embarque']) {
+    const fs = fotos.filter((f) => seccion(f.fecha) === sec);
+    const n = Math.ceil(fs.length / porDiapo);
+    for (let k = 0; k < n; k++) out.push({ seccion: sec, nombre: SECCIONES_FOTOS[sec], k: k + 1, n, fotos: fs.slice(k * porDiapo, k * porDiapo + porDiapo) });
+  }
+  return out;
+}
+
 export {
+  SECCIONES_FOTOS, seccionFotos, diapositivasFotos,
   JORNADAS, RANGOS, STATUS,
   normPlaca, toMs, fmtDT, normDT, normDate, jornadaDe, turnoDe, rangoDe, r3,
   enriquecerViajes, totales, tablaReportes, tablaEmbarque,

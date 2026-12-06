@@ -1,6 +1,7 @@
 // Presentación de cierre de una operación: PowerPoint (editable), HTML autónomo y video.
 // Todo se genera en el navegador a partir del tablero de la operación.
 import { logoBase64 } from './excel.js?v=__V__';
+import { seccionFotos, diapositivasFotos } from './calc.js?v=__V__';
 import { sede } from './sede.js?v=__V__';
 
 const AZUL = '#1F4E79', AZUL2 = '#2E75B6', NARANJA = '#E07B24', VERDE = '#1D7A4F', GRIS = '#5E6B7C', CLARO = '#F4F6F9';
@@ -99,11 +100,9 @@ export function construirDiapositivas(d, fotos = []) {
         ...e.reportes.map((r) => [`${r.numero}° reporte`, fechaHora(r.inicio), fechaHora(r.fin), n2(r.tn_parcial), n2(r.tn_x_hora)])],
       total: ['TN embarcadas', '', '', n2(e.tn_embarcadas), ''] });
   }
-  // Registro fotográfico: 4 fotos por diapositiva (cuadrícula de 2 × 2)
+  // Registro fotográfico: por sección (proceso de acopio y de embarque, según la fecha de cada foto), 4 por diapositiva
   if (fotos.length) {
-    const porDiapo = 4, grupos = [];
-    for (let k = 0; k < fotos.length; k += porDiapo) grupos.push(fotos.slice(k, k + porDiapo));
-    grupos.forEach((g, k) => S.push({ tipo: 'fotos', titulo: 'Registro fotográfico', sub: grupos.length > 1 ? `${k + 1} de ${grupos.length}` : '', fotos: g }));
+    diapositivasFotos(fotos, seccionFotos(d)).forEach((g) => S.push({ tipo: 'fotos', titulo: `Registro fotográfico · ${g.nombre}`, sub: g.n > 1 ? `${g.k} de ${g.n}` : '', fotos: g.fotos }));
   }
   S.push({ tipo: 'cierre', titulo: 'Operación finalizada', lineas: [`${op.nave} · ORDEN ${op.orden}`, `${n2(t.tn_acopio)} TN acopiadas en ${n0(t.viajes)} viajes`, op.coordinador ? `Coordinador de transporte: ${op.coordinador}` : '', (op.empresa || '').trim()].filter(Boolean) });
   return S;
