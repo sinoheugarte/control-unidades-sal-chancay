@@ -11,7 +11,7 @@ let tabRep = 'despacho';
 /** Sub-pestañas de Reporte de avance (para incluirlas todas al exportar o compartir). */
 export const SUBTABS_REPORTES = [['despacho', 'Proceso de despacho'], ['acopio', 'Proceso de acopio'], ['embarque', 'Proceso de embarque']];
 /** Pisco no tiene proceso de despacho: sólo acopio (recepción en el puerto) y embarque. */
-const subtabsRep = () => SUBTABS_REPORTES.filter(([k]) => k !== 'despacho' || sede().despacho);
+export const subtabsRep = () => SUBTABS_REPORTES.filter(([k]) => k !== 'despacho' || sede().despacho);
 export const tabReporte = (t) => { if (t) tabRep = t; return tabRep; };
 export async function vReportes(view, ctx) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }

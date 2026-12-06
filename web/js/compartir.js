@@ -22,7 +22,7 @@ async function cssTexto() {
 }
 const ahora = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const opNombre = () => { const o = state.ops.find((x) => x.id === state.opId); return o ? `${o.nave} · Orden ${o.orden}` : ''; };
-const archivoSeguro = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- ·.]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+const archivoSeguro = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/·/g, '-').replace(/[^\w\- .]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 
 /** Genera un HTML autónomo (estilos incluidos, gráficos como imágenes) del elemento indicado. */
 /** HTML limpio (sin controles, gráficos como imágenes) de un elemento de la pantalla. */
@@ -478,19 +478,37 @@ export function elegirPantallas({ rutas, actual, capturar, accion = 'compartir' 
     submitText: accion === 'compartir' ? 'Crear enlace' : 'Descargar HTML',
     body: `<p class="muted" style="margin-top:0">Elija las pestañas que se incluirán. Se genera un solo reporte con un índice para pasar de una a otra${opNombre() ? `, con los datos de <strong>${esc(opNombre())}</strong>` : ''}.</p>
       <div class="btns" style="margin-bottom:10px"><button type="button" class="btn sm" data-todas>Seleccionar todas</button><button type="button" class="btn sm" data-ninguna>Quitar todas</button></div>
-      <div class="pant-sel">${rutas.map((r) => `<label class="pant"><input type="checkbox" name="r:${r.k}" ${r.k === actual ? 'checked' : ''}>
-        <span class="ico" style="--c:${r.c || '#2563eb'}">${r.ico || ''}</span><span>${esc(r.t)}</span></label>`).join('')}</div>`,
+      <div class="pant-sel">${rutas.map((r) => `<div class="pant-item${r.subs ? ' con-subs' : ''}"><label class="pant"><input type="checkbox" name="r:${r.k}" ${r.k === actual ? 'checked' : ''}>
+        <span class="ico" style="--c:${r.c || '#2563eb'}">${r.ico || ''}</span><span>${esc(r.t)}</span>${r.subs ? '<i class="pant-flecha" aria-hidden="true">▾</i>' : ''}</label>
+        ${r.subs ? `<div class="pant-subs" data-de="${r.k}" ${r.k === actual ? '' : 'hidden'}>${r.subs.map((s) => `<label class="pant-sub"><input type="checkbox" name="s:${r.k}:${esc(s)}" checked><span>${esc(s)}</span></label>`).join('')}</div>` : ''}</div>`).join('')}</div>`,
     onSubmit: async (f) => {
       const keys = rutas.map((r) => r.k).filter((k) => f[`r:${k}`]);
       if (!keys.length) throw new Error('Seleccione al menos una pestaña');
-      const titulo = keys.length === 1 ? rutas.find((r) => r.k === keys[0]).t : 'Reporte de la operación';
-      const generar = async () => documento(titulo, await capturar(keys));
+      // Sub-módulos elegidos (p. ej. procesos de Reporte de avance)
+      const subsSel = {};
+      for (const r of rutas.filter((x) => x.subs && keys.includes(x.k))) {
+        subsSel[r.k] = r.subs.filter((s) => f[`s:${r.k}:${s}`]);
+        if (!subsSel[r.k].length) throw new Error(`Elija al menos un proceso de ${r.t}`);
+      }
+      const r1 = rutas.find((r) => r.k === keys[0]);
+      const titulo = keys.length === 1 ? (subsSel[keys[0]]?.length === 1 ? `${r1.t} · ${subsSel[keys[0]][0]}` : r1.t) : 'Reporte de la operación';
+      const generar = async () => documento(titulo, await capturar(keys, subsSel));
       if (accion === 'compartir') setTimeout(() => compartirBlob(generar, titulo), 0);
       else {
         try { const blob = await generar(); descargarBlob(blob, `${nombreArchivo(titulo)}.html`); toast('Reporte HTML generado'); } catch (e) { toast(e.message, true); }
       }
     },
   });
-  dlg.querySelector('[data-todas]').onclick = () => dlg.querySelectorAll('.pant input').forEach((x) => { x.checked = true; });
-  dlg.querySelector('[data-ninguna]').onclick = () => dlg.querySelectorAll('.pant input').forEach((x) => { x.checked = false; });
+  // Un módulo con sub-módulos se despliega al marcarlo; si se quitan todos sus sub-módulos, se desmarca
+  const sincronizar = () => dlg.querySelectorAll('.pant-subs').forEach((b) => { b.hidden = !dlg.querySelector(`[name="r:${b.dataset.de}"]`).checked; });
+  dlg.querySelectorAll('.pant-item.con-subs > .pant input').forEach((x) => x.addEventListener('change', () => {
+    if (x.checked) x.closest('.pant-item').querySelectorAll('.pant-sub input').forEach((s) => { if (![...x.closest('.pant-item').querySelectorAll('.pant-sub input')].some((y) => y.checked)) s.checked = true; });
+    sincronizar();
+  }));
+  dlg.querySelectorAll('.pant-sub input').forEach((s) => s.addEventListener('change', () => {
+    const item = s.closest('.pant-item');
+    if (![...item.querySelectorAll('.pant-sub input')].some((y) => y.checked)) { item.querySelector('.pant input').checked = false; sincronizar(); }
+  }));
+  dlg.querySelector('[data-todas]').onclick = () => { dlg.querySelectorAll('.pant input, .pant-sub input').forEach((x) => { x.checked = true; }); sincronizar(); };
+  dlg.querySelector('[data-ninguna]').onclick = () => { dlg.querySelectorAll('.pant input').forEach((x) => { x.checked = false; }); sincronizar(); };
 }

@@ -2,7 +2,7 @@ import { state, api, esc, toast, $, $$, modal, destruirGraficos, redibujarGrafic
 import { mostrarIntro } from './intro.js?v=__V__';
 import { activarExportes, ICO as FX, descargarHTML, vVer, fragmentoDe, elegirPantallas } from './compartir.js?v=__V__';
 import { vTablero, vViajes, vRegistro } from './views-operacion.js?v=__V__';
-import { vReportes, vTransportistas, vUnidades, vResumenes, vPlanificacion, vReporteTransportista } from './views-control.js?v=__V__';
+import { subtabsRep, vReportes, vTransportistas, vUnidades, vResumenes, vPlanificacion, vReporteTransportista } from './views-control.js?v=__V__';
 import { vOperaciones, vImportar, vUsuarios } from './views-admin.js?v=__V__';
 import * as G from './graph.js?v=__V__';
 import { vPortal, vPortalUnidades } from './views-portal.js?v=__V__';
@@ -240,7 +240,7 @@ function shell(root, ruta) {
     const actual = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'tablero';
     elegirPantallas({ accion, actual: RUTAS[actual]?.nav || actual, capturar: capturarPantallas,
       rutas: NAV.flatMap(([, it]) => it).filter((k) => !NO_COMPARTIR.includes(k) && (!RUTAS[k].admin || esAdmin()))
-        .map((k) => ({ k, t: RUTAS[k].t, c: COLOR[k], ico: ICON[k] })) });
+        .map((k) => ({ k, t: RUTAS[k].t, c: COLOR[k], ico: ICON[k], ...(k === 'reportes' ? { subs: subtabsRep().map(([, l]) => l) } : {}) })) });
   };
   $('#b-html')?.addEventListener('click', () => (esTransp() ? descargarHTML($('#view'), tituloPag()) : selector('html')));
   $('#b-link')?.addEventListener('click', () => selector('compartir'));
@@ -277,7 +277,8 @@ function shell(root, ruta) {
 /* Pestañas que no se comparten (formularios y administración) */
 const NO_COMPARTIR = ['registro', 'operaciones', 'importar', 'usuarios'];
 /** Recorre las pestañas elegidas (en la misma pantalla, sin animaciones) y devuelve su contenido listo para el reporte. */
-async function capturarPantallas(keys) {
+/** subsSel: { ruta: [nombres de sub-pestañas elegidas] } (p. ej. sólo 'Proceso de embarque' de Reporte de avance). */
+async function capturarPantallas(keys, subsSel = {}) {
   const view = $('#view');
   const velo = document.createElement('div');
   velo.className = 'velo-captura';
@@ -305,13 +306,15 @@ async function capturarPantallas(keys) {
         const activa = Math.max(0, [...view.querySelectorAll('.tabs [role=tab]')].findIndex((b) => b.classList.contains('active')));
         const partes = [];
         for (const [j, nombreSub] of subs.entries()) {
+          if (subsSel[k] && !subsSel[k].includes(nombreSub)) continue; // sub-pestaña no elegida
           velo.querySelector('#velo-paso').textContent = `${i + 1} de ${keys.length}: ${RUTAS[k].t} · ${nombreSub}`;
           view.querySelectorAll('.tabs [role=tab]')[j]?.click(); // fija la sub-pestaña (la vista se vuelve a pintar aquí)
           await pintar();
           partes.push({ titulo: nombreSub, html: fragmentoDe(view) });
         }
-        // una sola pestaña en el menú; dentro, su barra de sub-pestañas como en la app
-        secciones.push({ titulo: RUTAS[k].t, subs: partes, html: '', ico: ICON[k], c: COLOR[k] });
+        // una sola pestaña en el menú; dentro, su barra de sub-pestañas como en la app (con una sola, va directa)
+        if (partes.length === 1) secciones.push({ titulo: `${RUTAS[k].t} · ${partes[0].titulo}`, html: partes[0].html, ico: ICON[k], c: COLOR[k] });
+        else secciones.push({ titulo: RUTAS[k].t, subs: partes, html: '', ico: ICON[k], c: COLOR[k] });
         view.querySelectorAll('.tabs [role=tab]')[activa]?.click(); // deja la sub-pestaña que estaba abierta
       } else secciones.push({ titulo: RUTAS[k].t, html: fragmentoDe(view), ico: ICON[k], c: COLOR[k] });
     }
