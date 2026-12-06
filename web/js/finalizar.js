@@ -65,16 +65,31 @@ export function montarFotos(dlg, d = null) {
   };
   const guardarDesc = () => fotos.forEach((f) => { const i = dlg.querySelector(`[name="foto:${f.id}"]`); if (i) f.desc = i.value; });
   dlg.querySelector('#fin-fotos').addEventListener('change', async (e) => {
-    const archivos = [...e.target.files].filter((x) => x.type.startsWith('image/'));
+    // Imágenes por tipo o por extensión (en Windows algunas fotos llegan sin tipo)
+    const elegidas = [...e.target.files];
+    const archivos = elegidas.filter((x) => x.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|hei[cf])$/i.test(x.name));
+    const otros = elegidas.filter((x) => !archivos.includes(x)).map((x) => `${x.name} (no es una imagen)`);
     e.target.value = '';
     guardarDesc();
-    for (const a of archivos) {
-      if (fotos.length >= MAX_FOTOS) { toast(`Máximo ${MAX_FOTOS} fotos`, true); break; }
+    const n = dlg.querySelector('#fin-fotos-n');
+    let agregadas = 0, sobran = 0;
+    const fallidas = [...otros];
+    for (const [i, a] of archivos.entries()) {
+      if (fotos.length >= MAX_FOTOS) { sobran = archivos.length - i; break; }
+      n.textContent = `Procesando ${i + 1} de ${archivos.length}…`;
       try {
         const { fecha, exif } = await fechaDeFoto(a);
         fotos.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, ...(await reducirFoto(a)), fecha, fechaExif: exif });
-      } catch { toast(`No se pudo leer ${a.name}`, true); }
+        agregadas++;
+      } catch (err) { fallidas.push(`${a.name} (${/hei[cf]/i.test(a.type) || /\.hei[cf]$/i.test(a.name) ? 'formato HEIC: el navegador no lo puede leer' : err?.message || 'no se pudo leer'})`); }
     }
+    // Resumen claro: cuántas se agregaron y cuáles no (y por qué)
+    if (fallidas.length || sobran) {
+      modal({ title: 'Fotos agregadas', body: `<p>Se agregaron <strong>${agregadas}</strong> de ${elegidas.length} fotos elegidas (total para la presentación: <strong>${fotos.length}</strong>).</p>
+        ${sobran ? `<div class="alert">No se agregaron ${sobran} porque el máximo es ${MAX_FOTOS} fotos.</div>` : ''}
+        ${fallidas.length ? `<div class="alert bad">No se pudieron leer ${fallidas.length}:<br><span class="small">${fallidas.map(esc).join('<br>')}</span></div>
+          ${fallidas.some((x) => /HEIC/.test(x)) ? '<p class="small muted">Las fotos HEIC (iPhone y algunos Samsung) deben pasarse a JPG antes de adjuntarlas, o configurar la cámara en «Más compatible» (JPG).</p>' : ''}` : ''}` });
+    } else toast(`${agregadas} foto${agregadas === 1 ? '' : 's'} agregada${agregadas === 1 ? '' : 's'} · total ${fotos.length}`);
     // Orden cronológico: por la fecha en que se tomó cada foto (las presentaciones las ubican en ese orden)
     fotos.sort((x, y) => x.fecha - y.fecha);
     pintar();
@@ -136,7 +151,7 @@ export const MAX_FOTOS = 50;
 async function reducirFoto(archivo) {
   const url = URL.createObjectURL(archivo);
   try {
-    const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
+    const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error('formato de imagen no soportado')); i.src = url; });
     // 1280 px de lado y calidad 0.82: con hasta 50 fotos los archivos (PPTX, HTML, PDF, video) no pesan demasiado
     const k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight));
     const w = Math.round(im.naturalWidth * k), h = Math.round(im.naturalHeight * k);
