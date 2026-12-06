@@ -47,7 +47,8 @@ export async function vTablero(view) {
       ${kpi('Unidades activas', num(t.unidades_activas, 0), `${d.unidades_en_lista} en lista · mín. requerido ${d.preacopio.unidades_necesarias}`)}
       ${kpi('Prom. TN / unidad', num(t.peso_prom_unidad), D ? `Dif. puerto − planta: ${num(t.diferencia_acopio_despacho)} TN` : `peso en ${esc(SE.puertoCorto)} · ${num(t.viajes_descargados, 0)} viajes`)}
       ${kpi('Atención en puerto', minutos(t.tiempo_prom_min), 'tiempo promedio (h:mm)')}
-      ${kpi('TN embarcadas', num(t.tn_embarque), e.tn_programadas ? `${pct((t.tn_embarque || 0) / e.tn_programadas)} de ${num(e.tn_programadas)}` : '', e.tn_programadas ? (t.tn_embarque || 0) / e.tn_programadas : undefined)}
+      ${kpi('TN embarcadas', num(t.tn_embarque), e.tn_programadas ? `${pctAv((t.tn_embarque || 0) / e.tn_programadas)} de ${num(e.tn_programadas)}` : '', e.tn_programadas ? (t.tn_embarque || 0) / e.tn_programadas : undefined)}
+      ${kpi('TN Draft SGS', num(t.tn_draft_sgs), t.tn_draft_sgs != null ? `Dif. draft − embarque: ${num(t.dif_draft_embarque)} TN` : 'aún sin registrar')}
     </div>
     <div class="grid g2">
       ${(D ? ['despacho', 'acopio'] : ['acopio']).map((k) => `<div class="card dona-card"><div class="card-h"><h3>Avance de ${k === 'despacho' ? 'despacho' : 'acopio'}</h3>
