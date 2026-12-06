@@ -76,19 +76,19 @@ export function montarFotos(dlg, d = null) {
     const fallidas = [...otros];
     for (const [i, a] of archivos.entries()) {
       if (fotos.length >= MAX_FOTOS) { sobran = archivos.length - i; break; }
-      n.textContent = `Procesando ${i + 1} de ${archivos.length}…`;
+      n.textContent = `Procesando ${i + 1} de ${archivos.length}${esHeic(a) ? ' (convirtiendo HEIC a JPG)' : ''}…`;
       try {
         const { fecha, exif } = await fechaDeFoto(a);
         fotos.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, ...(await reducirFoto(a)), fecha, fechaExif: exif });
         agregadas++;
-      } catch (err) { fallidas.push(`${a.name} (${/hei[cf]/i.test(a.type) || /\.hei[cf]$/i.test(a.name) ? 'formato HEIC: el navegador no lo puede leer' : err?.message || 'no se pudo leer'})`); }
+      } catch (err) { fallidas.push(`${a.name} (${err?.message || 'no se pudo leer'})`); }
     }
     // Resumen claro: cuántas se agregaron y cuáles no (y por qué)
     if (fallidas.length || sobran) {
       modal({ title: 'Fotos agregadas', body: `<p>Se agregaron <strong>${agregadas}</strong> de ${elegidas.length} fotos elegidas (total para la presentación: <strong>${fotos.length}</strong>).</p>
         ${sobran ? `<div class="alert">No se agregaron ${sobran} porque el máximo es ${MAX_FOTOS} fotos.</div>` : ''}
         ${fallidas.length ? `<div class="alert bad">No se pudieron leer ${fallidas.length}:<br><span class="small">${fallidas.map(esc).join('<br>')}</span></div>
-          ${fallidas.some((x) => /HEIC/.test(x)) ? '<p class="small muted">Las fotos HEIC (iPhone y algunos Samsung) deben pasarse a JPG antes de adjuntarlas, o configurar la cámara en «Más compatible» (JPG).</p>' : ''}` : ''}` });
+          ${fallidas.some((x) => /HEIC/.test(x)) ? '<p class="small muted">Si una foto HEIC no se pudo convertir, pásela a JPG antes de adjuntarla o configure la cámara en «Más compatible» (JPG).</p>' : ''}` : ''}` });
     } else toast(`${agregadas} foto${agregadas === 1 ? '' : 's'} agregada${agregadas === 1 ? '' : 's'} · total ${fotos.length}`);
     // Orden cronológico: por la fecha en que se tomó cada foto (las presentaciones las ubican en ese orden)
     fotos.sort((x, y) => x.fecha - y.fecha);
@@ -141,14 +141,30 @@ async function fechaDeFoto(archivo) {
 /** Bloque HTML del selector de fotos. */
 export const htmlFotos = (detalle) => `<h3 style="margin:14px 0 6px">Fotos de la operación <span class="muted small" style="font-weight:500">(opcional)</span></h3>
       <p class="muted small" style="margin:0 0 8px">${detalle} Se ordenan por la fecha en que se tomaron y se separan en proceso de acopio y de embarque (las tomadas desde el inicio del embarque).</p>
-      <div class="fotos-sel"><label class="btn sm"><input type="file" id="fin-fotos" accept="image/*" multiple hidden>📷 Agregar fotos</label>
+      <div class="fotos-sel"><label class="btn sm"><input type="file" id="fin-fotos" accept="image/*,.heic,.heif" multiple hidden>📷 Agregar fotos</label>
         <span class="muted small" id="fin-fotos-n">Ninguna foto</span></div>
       <div class="fotos-lista" id="fin-fotos-lista"></div>`;
 
 /** Lee una foto, corrige su tamaño (máx. 1600 px) y la devuelve como JPEG en base64 con sus dimensiones. */
 /** Máximo de fotos del registro fotográfico (4 por diapositiva). */
 export const MAX_FOTOS = 50;
-async function reducirFoto(archivo) {
+/** Fotos HEIC/HEIF (iPhone y varios Samsung): el navegador no las lee; se convierten a JPG con heic2any 0.0.4 (MIT,
+ * vendor/heic2any.min.js). Se carga sólo cuando hace falta y todo se procesa en el equipo (sin enviar nada fuera). */
+const esHeic = (a) => /hei[cf]/i.test(a.type) || /\.hei[cf]$/i.test(a.name);
+let heicLib = null;
+const cargarHeic = () => (heicLib ||= new Promise((ok, mal) => {
+  if (window.heic2any) return ok(window.heic2any);
+  const s = document.createElement('script'); s.src = 'vendor/heic2any.min.js';
+  s.onload = () => (window.heic2any ? ok(window.heic2any) : mal(new Error('convertidor HEIC no disponible')));
+  s.onerror = () => { heicLib = null; mal(new Error('no se pudo cargar el convertidor HEIC')); };
+  document.head.appendChild(s);
+}));
+async function reducirFoto(original) {
+  let archivo = original;
+  if (esHeic(original)) {
+    try { const r = await (await cargarHeic())({ blob: original, toType: 'image/jpeg', quality: 0.9 }); archivo = Array.isArray(r) ? r[0] : r; }
+    catch (e) { throw new Error(`formato HEIC no convertible${e?.message ? `: ${e.message}` : ''}`); }
+  }
   const url = URL.createObjectURL(archivo);
   try {
     const im = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error('formato de imagen no soportado')); i.src = url; });
