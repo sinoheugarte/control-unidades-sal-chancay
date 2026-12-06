@@ -12,6 +12,8 @@ import android.os.Bundle;
 import android.print.PrintManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.browser.customtabs.CustomTabColorSchemeParams;
+import androidx.browser.customtabs.CustomTabsIntent;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -28,6 +30,29 @@ public class MainActivity extends BridgeActivity {
             web.addJavascriptInterface(new Impresion(web), "AndroidImpresion");
             // Correo: abre la redacción de Outlook (o del correo predeterminado) con destinatarios, asunto y mensaje
             web.addJavascriptInterface(new Correo(), "AndroidCorreo");
+            // Enlaces (presentaciones en SharePoint, videos, reportes): pestaña integrada; "atrás" vuelve a la app
+            web.addJavascriptInterface(new Enlace(), "AndroidEnlace");
+        }
+    }
+
+    private class Enlace {
+        /** Abre la dirección en una pestaña de Chrome dentro de la app (sin crear otra tarea de Android). */
+        @JavascriptInterface
+        public boolean abrir(String url) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return false;
+            runOnUiThread(() -> {
+                try {
+                    CustomTabsIntent tab = new CustomTabsIntent.Builder()
+                        .setDefaultColorSchemeParams(new CustomTabColorSchemeParams.Builder().setToolbarColor(0xFF0B1220).build())
+                        .setShowTitle(true)
+                        .build();
+                    tab.launchUrl(MainActivity.this, Uri.parse(url));
+                } catch (Exception e) {
+                    // Sin Chrome ni otro navegador compatible: el visor predeterminado, en esta misma tarea
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignorado) { /* */ }
+                }
+            });
+            return true;
         }
     }
 

@@ -182,6 +182,18 @@ export function sinOperacion() {
 
 /** ¿Corre dentro de la app nativa (Android / iOS, Capacitor)? */
 export const esNativa = () => !!window.Capacitor?.isNativePlatform?.();
+/* App Android: los enlaces externos (presentaciones en SharePoint, videos, reportes) se abren en una pestaña de Chrome
+   integrada; así, al retroceder se vuelve a la app en lugar de quedar en PowerPoint, el navegador o el reproductor.
+   (Sólo con la APK que trae AndroidEnlace; WhatsApp sigue abriendo su propia app.) */
+document.addEventListener('click', (e) => {
+  if (!window.AndroidEnlace?.abrir || e.defaultPrevented) return;
+  const a = e.target.closest?.('a[href]');
+  if (!a || a.hasAttribute('download')) return;
+  let u; try { u = new URL(a.href, location.href); } catch { return; }
+  if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || /(^|\.)wa\.me$|whatsapp\.com$/.test(u.hostname)) return;
+  e.preventDefault(); e.stopPropagation();
+  window.AndroidEnlace.abrir(u.href);
+}, true);
 const aBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
 /** App nativa: guarda el archivo en el teléfono y abre el menú para abrirlo (Excel, PDF…) o compartirlo. */
 async function guardarNativo(blob, nombre) {
