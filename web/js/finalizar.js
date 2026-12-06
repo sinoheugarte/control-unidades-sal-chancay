@@ -56,6 +56,7 @@ export function montarFotos(dlg) {
   const pintar = () => {
     dlg.querySelector('#fin-fotos-n').textContent = fotos.length ? `${fotos.length} foto${fotos.length > 1 ? 's' : ''}` : 'Ninguna foto';
     dlg.querySelector('#fin-fotos-lista').innerHTML = fotos.map((f) => `<div class="foto-it"><img src="${f.src}" alt="">
+      <small class="foto-fecha" title="${f.fechaExif ? 'Fecha en que se tomó la foto' : 'Fecha del archivo (la foto no trae fecha de toma)'}">${fechaFoto(f.fecha)}</small>
       <input name="foto:${f.id}" placeholder="Descripción (opcional)" maxlength="80" value="${esc(f.desc || '')}">
       <button type="button" class="btn sm" data-quitar="${f.id}" title="Quitar">✕</button></div>`).join('');
   };
@@ -66,8 +67,13 @@ export function montarFotos(dlg) {
     guardarDesc();
     for (const a of archivos) {
       if (fotos.length >= MAX_FOTOS) { toast(`Máximo ${MAX_FOTOS} fotos`, true); break; }
-      try { fotos.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, ...(await reducirFoto(a)) }); } catch { toast(`No se pudo leer ${a.name}`, true); }
+      try {
+        const { fecha, exif } = await fechaDeFoto(a);
+        fotos.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, ...(await reducirFoto(a)), fecha, fechaExif: exif });
+      } catch { toast(`No se pudo leer ${a.name}`, true); }
     }
+    // Orden cronológico: por la fecha en que se tomó cada foto (las presentaciones las ubican en ese orden)
+    fotos.sort((x, y) => x.fecha - y.fecha);
     pintar();
   });
   dlg.querySelector('#fin-fotos-lista').addEventListener('click', (e) => {
@@ -76,9 +82,47 @@ export function montarFotos(dlg) {
   });
   return fotos;
 }
+const fechaFoto = (ms) => (ms ? new Date(ms).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+/**
+ * Fecha de creación de la foto: la de toma de la cámara (EXIF DateTimeOriginal; si no, DateTime) y, si la foto
+ * no la trae (capturas, fotos reenviadas por WhatsApp), la fecha del archivo.
+ */
+async function fechaDeFoto(archivo) {
+  try {
+    const v = new DataView(await archivo.slice(0, 256 * 1024).arrayBuffer());
+    if (v.getUint16(0) === 0xffd8) {
+      let o = 2;
+      while (o + 4 < v.byteLength) {
+        const marca = v.getUint16(o), largo = v.getUint16(o + 2);
+        if (marca === 0xffe1 && v.getUint32(o + 4) === 0x45786966) { // "Exif"
+          const t = o + 10, le = v.getUint16(t) === 0x4949;
+          const u16 = (p) => v.getUint16(p, le), u32 = (p) => v.getUint32(p, le);
+          const texto = (p, n) => { let s = ''; for (let i = 0; i < n - 1; i++) s += String.fromCharCode(v.getUint8(p + i)); return s; };
+          const leerIFD = (ifd, buscar) => {
+            const n = u16(t + ifd), out = {};
+            for (let i = 0; i < n; i++) {
+              const e = t + ifd + 2 + i * 12, tag = u16(e);
+              if (buscar.includes(tag)) out[tag] = tag === 0x8769 ? u32(e + 8) : texto(t + u32(e + 8), u32(e + 4));
+            }
+            return out;
+          };
+          const ifd0 = leerIFD(u32(t + 4), [0x0132, 0x8769]);
+          const sub = ifd0[0x8769] ? leerIFD(ifd0[0x8769], [0x9003, 0x9004]) : {};
+          const f = sub[0x9003] || sub[0x9004] || ifd0[0x0132];
+          const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(f || '');
+          if (m) return { fecha: new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), exif: true };
+          break;
+        }
+        if ((marca & 0xff00) !== 0xff00 || marca === 0xffda) break;
+        o += 2 + largo;
+      }
+    }
+  } catch { /* sin EXIF legible */ }
+  return { fecha: archivo.lastModified || Date.now(), exif: false };
+}
 /** Bloque HTML del selector de fotos. */
 export const htmlFotos = (detalle) => `<h3 style="margin:14px 0 6px">Fotos de la operación <span class="muted small" style="font-weight:500">(opcional)</span></h3>
-      <p class="muted small" style="margin:0 0 8px">${detalle}</p>
+      <p class="muted small" style="margin:0 0 8px">${detalle} Se ordenan por la fecha en que se tomaron.</p>
       <div class="fotos-sel"><label class="btn sm"><input type="file" id="fin-fotos" accept="image/*" multiple hidden>📷 Agregar fotos</label>
         <span class="muted small" id="fin-fotos-n">Ninguna foto</span></div>
       <div class="fotos-lista" id="fin-fotos-lista"></div>`;
