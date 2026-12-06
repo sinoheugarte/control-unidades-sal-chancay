@@ -239,7 +239,7 @@ function tablaEmbarque(op, reportes, etapas) {
     const parcial = acum != null ? r3(acum - prevAcum) : null;
     if (acum != null) prevAcum = acum;
     if (horas !== null) hrsTot += horas;
-    const rest = acum != null ? r3(prog - acum) : null;
+    const rest = acum != null ? Math.max(0, r3(prog - acum)) : null; // si se pasa de lo programado, no queda nada por embarcar
     const hrsEst = rest !== null && parcial > 0 && horas ? (rest <= 0 ? 0 : roundUp((rest * horas) / parcial)) : null;
     return {
       ...r,
@@ -262,7 +262,7 @@ function tablaEmbarque(op, reportes, etapas) {
   return {
     tn_programadas: prog,
     tn_embarcadas: reps.length ? tnEmb : null,
-    tn_restantes: r3(prog - tnEmb),
+    tn_restantes: Math.max(0, r3(prog - tnEmb)),
     tn_draft_sgs: op.tn_draft_sgs ?? null,
     reportes: filas,
     etapas: etapasCalc,
