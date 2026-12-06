@@ -933,7 +933,18 @@ ruta('GET', '/operaciones/:id/exportar/transportista/:tid', async ({ id, tid }) 
 
 /* ================= FINALIZAR OPERACIÓN ================= */
 const escH = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function correoHTML(op, res, enlaces, urlApp, mensaje) {
+/** TN embarcadas a la nave: la mayor TN acumulada de los reportes de embarque (null si aún no hay). */
+function tnEmbarcadas(D) {
+  const v = (D.reportes || []).filter((r) => r.tipo === 'embarque' && r.tn_acumulado != null).map((r) => Number(r.tn_acumulado));
+  return v.length ? Math.max(...v) : null;
+}
+/** Toneladas para el texto del correo de Outlook (embarcadas y Draft SGS). */
+function tnTexto(D) {
+  const f = (v) => new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(v);
+  const e = tnEmbarcadas(D), d = D.operacion.tn_draft_sgs;
+  return `${e != null ? `TN embarcadas: ${f(e)}\n` : ''}${d != null ? `TN Draft SGS: ${f(d)}\n` : ''}${e != null || d != null ? '\n' : ''}`;
+}
+function correoHTML(op, res, enlaces, urlApp, mensaje, emb = {}) {
   const nf2 = (v) => new Intl.NumberFormat('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(v || 0);
   const f = (s) => (s ? s.slice(0, 10).split('-').reverse().join('/') : '—');
   const boton = (href, txt, color) => `<a href="${escH(href)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:6px;margin:4px 6px 4px 0">${txt}</a>`;
@@ -947,7 +958,9 @@ function correoHTML(op, res, enlaces, urlApp, mensaje) {
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Acopio</td><td>${f(res?.inicio_acopio)} al ${f(res?.fin_acopio)}</td></tr>
    ${sede().despacho ? `<tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN despachadas (${sede().origenCorto})</td><td>${nf2(res?.tn_despacho)}</td></tr>` : ''}
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN acopiadas (${sede().puertoCorto})</td><td><strong>${nf2(res?.tn_acopio)}</strong></td></tr>
-   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Viajes</td><td>${res?.viajes ?? '—'}</td></tr></table>
+   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">Viajes</td><td>${res?.viajes ?? '—'}</td></tr>
+   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN embarcadas</td><td><strong>${emb.tn != null ? nf2(emb.tn) : '—'}</strong></td></tr>
+   <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN Draft SGS</td><td><strong>${op.tn_draft_sgs != null ? nf2(op.tn_draft_sgs) : '—'}</strong>${op.tn_draft_sgs != null && emb.tn != null ? ` <span style="color:#5e6b7c">(dif. draft − embarque: ${nf2(op.tn_draft_sgs - emb.tn)})</span>` : ''}</td></tr></table>
   <p style="margin:6px 0">${boton(urlApp, 'Ingresar a la aplicación', '#1F4E79')}</p>
   <p style="margin:6px 0">${enlaces.pptx ? boton(enlaces.pptx, 'Presentación PowerPoint', '#C55A11') : ''}${enlaces.html ? boton(enlaces.html, 'Presentación HTML', '#2E75B6') : ''}${enlaces.video ? boton(enlaces.video, 'Video', '#1D7A4F') : ''}</p>
   <p style="font-size:12px;color:#5e6b7c">Ingrese con su usuario corporativo de Microsoft 365 asignado. Los archivos están guardados en SharePoint (sitio PacificoTP).</p>
@@ -993,7 +1006,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
       const D = await datosOp(id);
       await G.asegurarPermisoCorreo();
       await G.enviarCorreo({ para, asunto: `Operación finalizada: ${op.nave} · Orden ${op.orden} — ${nombreReporte(op)}`,
-        html: correoHTML(D.operacion, calcularResumen(D, await leer(INDICE)), D.operacion.presentacion || {}, urlApp, b.mensaje) });
+        html: correoHTML(D.operacion, calcularResumen(D, await leer(INDICE)), D.operacion.presentacion || {}, urlApp, b.mensaje, { tn: tnEmbarcadas(D) }) });
       correo.ok = true;
     } catch (e) { correo.error = e.message; }
     await mutarOp(id, (D) => { D.operacion.ultimo_correo = { en: ahora(), por: yo.email, para, ok: correo.ok, error: correo.error }; });
@@ -1001,7 +1014,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
   const D = await datosOp(id);
   return { enlaces: D.operacion.presentacion, correo, urlApp,
     mailto: `mailto:${para.join(';')}?subject=${encodeURIComponent(`Operación finalizada: ${op.nave} · Orden ${op.orden}`)}&body=${encodeURIComponent(
-      `Se informa que la operación ${op.nave} · Orden ${op.orden} ha sido finalizada.\n\nIngresar a la aplicación: ${urlApp}\n${Object.entries(D.operacion.presentacion || {}).filter(([k]) => ['pptx', 'html', 'video'].includes(k)).map(([k, v]) => `${{ pptx: 'Presentación PowerPoint', html: 'Presentación HTML', video: 'Video' }[k]}: ${v}`).join('\n')}`)}` };
+      `Se informa que la operación ${op.nave} · Orden ${op.orden} ha sido finalizada.\n\n${tnTexto(D)}Ingresar a la aplicación: ${urlApp}\n${Object.entries(D.operacion.presentacion || {}).filter(([k]) => ['pptx', 'html', 'video'].includes(k)).map(([k, v]) => `${{ pptx: 'Presentación PowerPoint', html: 'Presentación HTML', video: 'Video' }[k]}: ${v}`).join('\n')}`)}` };
 });
 ruta('POST', '/operaciones/:id/reabrir', async ({ id }) => {
   ADMIN();
