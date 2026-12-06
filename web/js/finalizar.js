@@ -107,8 +107,16 @@ async function ejecutar(op, o, despues) {
   dlg.addEventListener('cancel', (e) => e.preventDefault());
   dlg.showModal();
   const pasos = dlg.querySelector('#pasos'), barra = dlg.querySelector('#barra'), det = dlg.querySelector('#det');
-  let actual = null;
-  const paso = (t) => { if (actual) actual.textContent = `✓ ${actual.dataset.t}`; actual = document.createElement('li'); actual.dataset.t = t; actual.textContent = `… ${t}`; pasos.appendChild(actual); };
+  let actual = null, pasoActual = '';
+  const fallos = [];
+  // Pantalla encendida mientras se genera: en el teléfono, si se apaga o se cambia de app, el video se interrumpe
+  let bloqueo = null;
+  try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* sin permiso: sigue igual */ }
+  const aviso = () => { if (document.hidden) det.textContent = 'Mantenga la app abierta y la pantalla encendida hasta terminar.'; };
+  document.addEventListener('visibilitychange', aviso);
+  // Cada archivo por separado: si uno falla (p. ej. el video en el teléfono), se guardan los demás
+  const intentar = async (nombre, fn) => { try { return await fn(); } catch (e) { fallos.push({ nombre, error: e?.message || String(e) }); if (actual) actual.textContent = `✕ ${actual.dataset.t} (no se pudo)`; actual = null; return null; } };
+  const paso = (t) => { pasoActual = t; if (actual) actual.textContent = `✓ ${actual.dataset.t}`; actual = document.createElement('li'); actual.dataset.t = t; actual.textContent = `… ${t}`; pasos.appendChild(actual); };
   const avance = (p) => { barra.style.width = `${Math.round(p * 100)}%`; };
   try {
     paso('Preparando datos y gráficos');
@@ -117,31 +125,48 @@ async function ejecutar(op, o, despues) {
     const base = `${d.operacion.nave} - ORDEN ${d.operacion.orden} - PRESENTACION`.replace(/[\\/:*?"<>|#%]/g, ' ');
     const archivos = [];
     avance(0.1);
-    if (o.pptx) { paso('PowerPoint'); archivos.push({ clave: 'pptx', nombre: `${base}.pptx`, blob: await pptxPresentacion(slides, d.operacion) }); avance(0.25); }
+    if (o.pptx) {
+      paso('PowerPoint');
+      const b = await intentar('PowerPoint', () => pptxPresentacion(slides, d.operacion));
+      if (b) archivos.push({ clave: 'pptx', nombre: `${base}.pptx`, blob: b });
+      avance(0.25);
+    }
     let imgs = null;
-    if (o.html || o.video) { paso('Diapositivas'); imgs = await imagenesDiapositivas(slides, d.operacion); }
-    if (o.html) { paso('Presentación HTML'); archivos.push({ clave: 'html', nombre: `${base}.html`, blob: htmlPresentacion(d.operacion, imgs) }); avance(0.35); }
-    if (o.video) {
-      paso(`Grabando video (${imgs.length * 5} s)`);
-      const v = await videoPresentacion(imgs, { segundos: 5, alProgreso: (p) => { avance(0.35 + p * 0.45); det.textContent = `Video: ${Math.round(p * 100)} %`; } });
-      archivos.push({ clave: 'video', nombre: `${base}.${v.ext}`, blob: v.blob });
+    if (o.html || o.video) { paso('Diapositivas'); imgs = await intentar('Diapositivas (HTML y video)', () => imagenesDiapositivas(slides, d.operacion)); }
+    if (o.html && imgs) {
+      paso('Presentación HTML');
+      const b = await intentar('Presentación HTML', async () => htmlPresentacion(d.operacion, imgs));
+      if (b) archivos.push({ clave: 'html', nombre: `${base}.html`, blob: b });
+      avance(0.35);
+    }
+    if (o.video && imgs) {
+      paso(`Grabando video (${imgs.length * 5} s) · mantenga la pantalla encendida`);
+      const v = await intentar('Video', () => videoPresentacion(imgs, { segundos: 5, alProgreso: (p) => { avance(0.35 + p * 0.45); det.textContent = `Video: ${Math.round(p * 100)} %`; } }));
+      if (v) archivos.push({ clave: 'video', nombre: `${base}.${v.ext}`, blob: v.blob });
       det.textContent = '';
     }
+    if ((o.pptx || o.html || o.video) && !archivos.length) throw new Error(`no se pudo generar ningún archivo de la presentación. ${fallos.map((f) => `${f.nombre}: ${f.error}`).join(' · ')}`);
     avance(0.85);
     paso('Guardando en SharePoint y enviando el correo');
     const r = await api(`/operaciones/${op.id}/finalizar`, { method: 'POST', body: {
       destinatarios: o.avisoCorreo ? [] : o.para, mensaje: o.mensaje, guardar: o.guardar, archivos, progreso: (t) => { det.textContent = t; } } });
     avance(1);
     dlg.close(); dlg.remove();
-    resultado(op, r, o);
+    resultado(op, r, o, fallos);
     despues?.();
   } catch (e) {
     dlg.close(); dlg.remove();
-    toast(`No se pudo completar: ${e.message}`, true);
+    // Indica en qué paso falló, para saber qué corregir
+    modal({ title: 'No se pudo completar', body: `<div class="alert bad"><strong>Paso: ${esc(pasoActual || '—')}</strong><br>${esc(e?.message || String(e))}</div>
+      ${fallos.length ? `<p class="small">Además: ${fallos.map((f) => `${esc(f.nombre)}: ${esc(f.error)}`).join(' · ')}</p>` : ''}
+      <p class="muted small">En el teléfono, mantenga la app abierta y la pantalla encendida mientras se genera el video. Si se repite, desmarque el video y genere el PowerPoint y el HTML.</p>` });
+  } finally {
+    document.removeEventListener('visibilitychange', aviso);
+    try { await bloqueo?.release(); } catch { /* */ }
   }
 }
 
-function resultado(op, r, o) {
+function resultado(op, r, o, fallos = []) {
   const e = r.enlaces || {};
   const link = (u, t) => (u ? `<li><a href="${esc(u)}" target="_blank" rel="noopener">${t}</a></li>` : '');
   const fallo = o.avisoCorreo || r.correo?.error;
@@ -149,6 +174,8 @@ function resultado(op, r, o) {
     title: 'Operación finalizada',
     body: `<p><strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong> quedó como <span class="pill ok">FINALIZADA</span>.</p>
       <ul>${link(e.pptx, 'Presentación PowerPoint')}${link(e.html, 'Presentación HTML')}${link(e.video, 'Video')}${link(r.urlApp, 'Enlace a la app (para el correo)')}</ul>
+      ${fallos.length ? `<div class="alert bad">No se pudo generar: ${fallos.map((f) => `<strong>${esc(f.nombre)}</strong> (${esc(f.error)})`).join(' · ')}.
+        Los demás archivos sí se guardaron. Puede volver a generarlos con «Regenerar presentación / reenviar».</div>` : ''}
       ${o.para.length ? (fallo
         ? `<div class="alert bad">No se pudo enviar el correo automático: ${esc(fallo)}</div>
            <p class="muted small">Puede enviarlo desde Outlook con los enlaces ya escritos (para habilitar el envío automático, TI debe permitir el permiso <em>Mail.Send</em> a la app en Entra ID).</p>
