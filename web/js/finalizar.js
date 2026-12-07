@@ -251,7 +251,7 @@ function resultado(op, r, o, fallos = []) {
   const dlgR = modal({
     title: 'Operación finalizada',
     body: `<p><strong>${esc(op.nave)} · Orden ${esc(op.orden)}</strong> quedó como <span class="pill ok">FINALIZADA</span>.</p>
-      <ul>${link(e.pptx, 'Presentación PowerPoint')}${link(e.html, 'Presentación HTML')}${link(e.video, 'Video')}${link(r.urlApp, 'Enlace a la app (para el correo)')}</ul>
+      <ul>${link(e.pptx, 'Presentación PowerPoint')}${e.html_ruta ? `<li><a href="#/ver?f=${encodeURIComponent(e.html_ruta)}" data-cerrar>Presentación HTML</a></li>` : link(e.html, 'Presentación HTML')}${link(e.video, 'Video')}${link(r.urlApp, 'Enlace a la app (para el correo)')}</ul>
       ${fallos.length ? `<div class="alert bad">No se pudo generar: ${fallos.map((f) => `<strong>${esc(f.nombre)}</strong> (${esc(f.error)})`).join(' · ')}.
         Los demás archivos sí se guardaron. Puede volver a generarlos con «Regenerar presentación / reenviar».</div>` : ''}
       ${o.para.length ? (fallo
@@ -261,4 +261,5 @@ function resultado(op, r, o, fallos = []) {
         : `<div class="alert ok">Correo enviado a: ${esc(r.correo.para.join(', '))}</div>`) : '<p class="muted">No se seleccionaron destinatarios.</p>'}`,
   });
   dlgR.querySelector('#b-abrir-correo')?.addEventListener('click', () => G.abrirCorreo(r.mailto));
+  dlgR.querySelector('[data-cerrar]')?.addEventListener('click', () => { dlgR.close(); dlgR.remove(); });
 }

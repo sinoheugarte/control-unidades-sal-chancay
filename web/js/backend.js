@@ -994,6 +994,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
     try {
       await G.subirArchivo(ruta2, a.blob, undefined, (p) => prog(`Subiendo ${a.nombre} (${mb} MB) a SharePoint… ${Math.round(p * 100)} %`));
       enlaces[a.clave] = await G.enlaceVisor(ruta2); // sólo el archivo: el visor no muestra la carpeta
+      if (a.clave === 'html') enlaces.html_ruta = ruta2; // para abrirla dentro de la app sin descargarla
     } catch (e) { fallosSubida.push({ nombre: a.nombre, error: e.message }); }
   }
   if ((b.archivos || []).length && !Object.keys(enlaces).length) throw err(502, `No se pudo subir ningún archivo a SharePoint. ${fallosSubida.map((f) => f.error).join(' · ')}`);

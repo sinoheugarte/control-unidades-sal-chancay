@@ -447,12 +447,13 @@ export async function vVer(view) {
   const f = qs.get('f'), sh = qs.get('s');
   let texto, webUrl, archivo;
   if (sh && /^u![\w-]+$/.test(sh)) ({ texto, webUrl, nombre: archivo } = await G.leerCompartido(sh));
-  else if (f && /^Compartidos\/[^/]+\.html$/.test(f) && state.user?.rol !== 'invitado') { ({ texto, webUrl } = await G.leerTexto(f)); archivo = f.split('/').pop(); }
+  // Reportes compartidos y presentaciones HTML de las operaciones (dentro de la app se ven sin descargarlas)
+  else if (f && /^(Pisco\/)?(Compartidos\/[^/]+|Presentaciones\/[^/]+\/[^/]+)\.html$/.test(f) && !f.includes('..') && state.user?.rol !== 'invitado') { ({ texto, webUrl } = await G.leerTexto(f)); archivo = f.split('/').pop(); }
   else { view.innerHTML = '<div class="alert bad">Enlace de reporte no válido.</div>'; return; }
   const nombre = String(archivo || 'Reporte').replace(/^\d{8}-\d{6}\s*/, '').replace(/\.html$/, '');
   view.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
     <div class="card-h" style="padding:12px 16px;margin:0;border-bottom:1px solid var(--border)">
-      <div><h2>${esc(nombre)}</h2><div class="muted small">Reporte compartido · solo lectura</div></div>
+      <div><h2>${esc(nombre)}</h2><div class="muted small">${/Presentaciones\//.test(f || '') ? 'Presentación de la operación' : 'Reporte compartido · solo lectura'}</div></div>
       <div class="btns"><button class="btn sm fx" id="v-desc" data-fx="html">${ICO.html}Descargar HTML</button>
       <button class="btn sm" id="v-nueva">Abrir en otra pestaña</button></div></div>
     <iframe id="v-frame" title="${esc(nombre)}" sandbox="allow-scripts allow-popups" style="display:block;width:100%;height:calc(100vh - 150px);border:0;background:var(--bg)"></iframe></div>`;

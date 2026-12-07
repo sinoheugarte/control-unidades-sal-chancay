@@ -5,6 +5,9 @@ import { turnoDe } from './calc.js?v=__V__';
 import { sede } from './sede.js?v=__V__';
 
 /* =================== TABLERO =================== */
+/** Ruta en SharePoint de la presentación HTML de la operación (para verla dentro de la app, sin descargarla). */
+export const rutaHtmlPresentacion = (op) => op.presentacion?.html_ruta || (op.presentacion?.carpeta
+  ? `${op.presentacion.carpeta}/${`${op.nave} - ORDEN ${op.orden} - PRESENTACION`.replace(/[\\/:*?"<>|#%]/g, ' ')}.html` : null);
 export async function vTablero(view) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
   const d = await api(`/operaciones/${state.opId}/tablero`);
@@ -35,7 +38,7 @@ export async function vTablero(view) {
       ${op.estado === 'FINALIZADA' && puedeEscribir() ? '<button class="btn sm primary" id="b-informe">✨ Informe para el cliente</button>' : ''}
       ${op.estado === 'FINALIZADA' && esAdmin() ? '<button class="btn sm" id="b-reabrir">Reabrir</button>' : ''}</div></div>
       ${op.estado === 'FINALIZADA' ? `<div class="alert ok" style="margin-top:6px">Finalizada ${op.finalizada_en ? `el ${fechaHora(op.finalizada_en)}` : ''}${op.finalizada_por ? ` por ${esc(op.finalizada_por)}` : ''}.
-        ${op.presentacion ? `Presentación: ${[['pptx', 'PowerPoint'], ['html', 'HTML'], ['video', 'Video']].filter(([k]) => op.presentacion[k]).map(([k, l]) => `<a href="${esc(op.presentacion[k])}" target="_blank" rel="noopener">${l}</a>`).join(' · ')}` : ''}
+        ${op.presentacion ? `Presentación: ${[['pptx', 'PowerPoint'], ['html', 'HTML'], ['video', 'Video']].filter(([k]) => op.presentacion[k]).map(([k, l]) => (k === 'html' && rutaHtmlPresentacion(op) ? `<a href="#/ver?f=${encodeURIComponent(rutaHtmlPresentacion(op))}">${l}</a>` : `<a href="${esc(op.presentacion[k])}" target="_blank" rel="noopener">${l}</a>`)).join(' · ')}` : ''}
         ${op.ultimo_correo ? `<div class="small" style="margin-top:4px">Último correo: ${fechaHora(op.ultimo_correo.en)} · ${op.ultimo_correo.ok ? `enviado a ${esc(op.ultimo_correo.para.join(', '))}` : `no enviado (${esc(op.ultimo_correo.error || '')})`}</div>` : ''}</div>` : ''}
     </div>
     <div class="kpis">
