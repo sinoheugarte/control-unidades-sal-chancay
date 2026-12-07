@@ -331,6 +331,18 @@ export async function enlaceVisor(ruta) {
   }
   return compartido;
 }
+/**
+ * Enlace público de un archivo ("cualquier persona con el enlace", sólo lectura) para invitados sin cuenta Microsoft.
+ * Abre sólo ese archivo (no la carpeta). El HTML se descarga para abrirlo en el navegador. Falla si la política de
+ * uso compartido de la organización no permite enlaces públicos.
+ */
+export async function enlacePublico(ruta) {
+  const item = await g(`${await rutaItem(ruta)}?$select=id,name`);
+  const l = await g(`drives/${await drive()}/items/${item.id}/createLink`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'view', scope: 'anonymous' }) });
+  const u = l.link?.webUrl;
+  if (!u || l.link?.scope !== 'anonymous') throw new Error('la organización no permite enlaces públicos');
+  return /\.html?$/i.test(item.name || ruta) ? `${u}${u.includes('?') ? '&' : '?'}download=1` : u;
+}
 /** Enlace para ver el archivo (para personas de la organización). Si la política no lo permite, usa la URL del archivo. */
 export async function crearEnlace(ruta) {
   const item = await g(`${await rutaItem(ruta)}?$select=id,webUrl`);

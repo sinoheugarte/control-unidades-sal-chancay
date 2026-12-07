@@ -2,7 +2,7 @@
 import { api, esc, toast, modal, descargarBlob } from './core.js?v=__V__';
 import * as G from './graph.js?v=__V__';
 import { pdfInforme, pptxInforme, videoInforme, formatoVideoAudio, vistaPrevia } from './informe.js?v=__V__';
-import { montarFotos, htmlFotos } from './finalizar.js?v=__V__';
+import { montarFotos, htmlFotos, casillaInvitado, enviarAdjuntos, avisoEnvio } from './finalizar.js?v=__V__';
 
 const seguro = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- .]+/g, '').replace(/\s+/g, ' ').trim();
 
@@ -28,9 +28,19 @@ export async function abrirInforme(op) {
         <label class="check full"><input type="checkbox" name="musica" checked> Incluir música de fondo en el video</label>
         <label class="check full"><input type="checkbox" name="sp"><span>Guardar también en SharePoint (<em>Presentaciones</em>) y obtener los enlaces para compartir</span></label>
       </div>
+      <h3 style="margin:14px 0 6px">Enviar por correo <span class="muted small" style="font-weight:500">(opcional)</span></h3>
+      <div class="form">
+        <label class="full">Para (correos separados por coma)<input name="para" placeholder="cliente@empresa.com, otro@empresa.com">
+          <small class="muted">Se envía desde su cuenta de Outlook. Al enviar, el informe se guarda en SharePoint para generar los enlaces.</small></label>
+        <label class="full">Asunto<input name="asunto" value="${esc(`Informe de operación · ${op.nave} · Orden ${op.orden}`)}" maxlength="250"></label>
+        <label class="full">Mensaje (opcional)<textarea name="mensaje" rows="2">Adjunto el informe de la operación ${esc(`${op.nave} · Orden ${op.orden}`)}.</textarea></label>
+      </div>
+      ${casillaInvitado('El informe se envía con enlaces públicos de solo lectura que se abren sin iniciar sesión (sin acceso a las carpetas de SharePoint); si la organización no los permite, se envía adjunto.')}
       <p class="muted small" style="margin-bottom:0">El video se graba en tiempo real (≈ ${prev.length * 6} segundos): mantenga esta pestaña visible mientras se genera.</p>`,
     onSubmit: async (f) => {
       if (!f.pdf && !f.pptx && !f.canva && !f.video) throw new Error('Elija al menos un formato');
+      f.para = String(f.para || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+      if (f.para.length) { f.sp = true; try { await G.asegurarPermisoCorreo(); } catch { /* se intentará al enviar */ } }
       const lista = fotos.map((x) => ({ ...x, desc: String(f[`foto:${x.id}`] || '').trim() }));
       setTimeout(() => generar(d, op, base, f, lista), 0);
     },
@@ -40,6 +50,7 @@ export async function abrirInforme(op) {
 }
 
 async function generar(d, op, base, f, fotos = []) {
+  let envio = null;
   const pasos = [f.pdf && 'pdf', (f.pptx || f.canva) && 'pptx', f.video && 'video'].filter(Boolean);
   const prog = modal({ title: 'Generando el informe', body: `<div class="cargando" style="padding:20px 0"><i></i><span id="inf-paso">Preparando…</span>
     <div class="bar" style="width:min(420px,80vw)"><i id="inf-bar" style="width:0%;animation:none"></i></div></div>` });
@@ -60,14 +71,21 @@ async function generar(d, op, base, f, fotos = []) {
     if (f.sp) {
       paso('Guardando en SharePoint…', 1);
       const carpeta = `Presentaciones/${seguro(`${op.nave} - ORDEN ${op.orden}`)}/Informe cliente`;
-      for (const r of res) { try { await G.subirArchivo(`${carpeta}/${r.nombre}`, r.blob, r.blob.type); r.url = await G.enlaceVisor(`${carpeta}/${r.nombre}`); } catch (e) { r.error = e.message; } }
+      for (const r of res) {
+        try {
+          await G.subirArchivo(`${carpeta}/${r.nombre}`, r.blob, r.blob.type); r.url = await G.enlaceVisor(`${carpeta}/${r.nombre}`);
+          if (f.invitado && f.para?.length) { try { r.publico = await G.enlacePublico(`${carpeta}/${r.nombre}`); } catch (e) { r.sinPublico = e.message; } }
+        } catch (e) { r.error = e.message; }
+      }
     }
+    if (f.para?.length && res.length) { paso('Enviando el correo…', 1); envio = await enviarInforme(op, f, res); }
   } catch (e) { toast(`No se pudo generar el informe: ${e.message}`, true); } finally { prog.close(); prog.remove(); }
   if (!res.length) return;
   res.forEach((r) => descargarBlob(r.blob, r.nombre));
   const dl = modal({
     title: 'Informe listo', wide: true,
     body: `<p style="margin-top:0">Se descargaron ${res.length} archivo(s) en su equipo.</p>
+      ${envio ? (envio.error ? `<div class="alert bad">No se pudo enviar el correo: ${esc(envio.error)}</div>` : `<div class="alert ok">${avisoEnvio(envio)}</div>`) : ''}
       <div class="vlista">${res.map((r, i) => `<div class="vrow"><span><strong>${esc(r.tipo)}</strong>&nbsp;· ${esc(r.nombre)}</span>
         <b>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Abrir enlace</a>` : r.error ? `<span class="muted small">${esc(r.error)}</span>` : ''}
         <button type="button" class="btn sm" data-bajar="${i}">Descargar</button></b></div>`).join('')}</div>
@@ -76,4 +94,35 @@ async function generar(d, op, base, f, fotos = []) {
         <div style="margin-top:8px"><a class="btn sm primary" href="https://www.canva.com/" target="_blank" rel="noopener">Abrir Canva</a></div></div>` : ''}`,
   });
   dl.addEventListener('click', (e) => { const i = e.target.closest('[data-bajar]')?.dataset.bajar; if (i != null) descargarBlob(res[i].blob, res[i].nombre); });
+}
+
+/**
+ * Envía el informe por correo: con enlaces de la organización, o a invitados con enlaces públicos (si la organización
+ * los permite) o con los archivos adjuntos.
+ */
+async function enviarInforme(op, f, res) {
+  const para = f.para, asunto = String(f.asunto || '').trim() || `Informe de operación · ${op.nave} · Orden ${op.orden}`;
+  const guardados = res.filter((r) => r.url);
+  const publicos = f.invitado ? guardados.filter((r) => r.publico) : [];
+  const conEnlaces = f.invitado ? (guardados.length && publicos.length === res.length) : guardados.length === res.length;
+  const boton = (href, txt, color) => `<a href="${esc(href)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:6px;margin:4px 6px 4px 0">${esc(txt)}</a>`;
+  const COLOR = { PDF: '#B91C1C', PowerPoint: '#C55A11', Video: '#1D7A4F' };
+  const cuerpo = (lista) => `<div style="font-family:Segoe UI,Arial,sans-serif;color:#17212f;max-width:640px">
+    <div style="background:#1F4E79;color:#fff;padding:18px 22px;border-radius:8px 8px 0 0"><div style="font-size:13px;opacity:.85">${esc((op.empresa || '').trim())}</div>
+    <div style="font-size:20px;font-weight:700;margin-top:4px">Informe de operación: ${esc(op.nave)} · Orden ${esc(op.orden)}</div></div>
+    <div style="border:1px solid #d8dee8;border-top:0;padding:18px 22px;border-radius:0 0 8px 8px">
+    ${f.mensaje ? `<p>${esc(f.mensaje).replace(/\n/g, '<br>')}</p>` : ''}
+    ${lista ? `<p style="margin:6px 0">${lista.map((r) => boton(f.invitado ? r.publico : r.url, r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`, COLOR[r.tipo] || '#2E75B6')).join('')}</p>` : ''}
+    <p style="font-size:12px;color:#5e6b7c">${f.invitado ? (lista ? 'Los archivos se abren sin iniciar sesión (enlace de solo lectura).' : 'Se adjuntan los archivos del informe: se abren sin iniciar sesión.') : 'Ingrese con su usuario corporativo de Microsoft 365.'}</p></div></div>`;
+  try {
+    if (conEnlaces) {
+      await G.asegurarPermisoCorreo();
+      await G.enviarCorreo({ para, asunto, html: cuerpo(f.invitado ? publicos : guardados) });
+      return { para, invitado: !!f.invitado, modo: null };
+    }
+    // Invitados sin enlaces públicos (o archivos no guardados): adjuntos
+    const m = await enviarAdjuntos({ archivos: res.map((r) => ({ nombre: r.nombre, blob: r.blob })), para, asunto, html: cuerpo(null),
+      texto: `${f.mensaje || ''}\n\nSe adjunta el informe de la operación ${op.nave} · Orden ${op.orden}. Se abre sin iniciar sesión.`.trim() });
+    return { para, invitado: true, ...m };
+  } catch (e) { return { para, error: e.message }; }
 }

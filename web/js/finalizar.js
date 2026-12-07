@@ -1,6 +1,6 @@
 // Flujo "Finalizar operación": genera la presentación (PowerPoint, HTML, video), la guarda en
 // SharePoint, marca la operación como FINALIZADA y envía el correo con los enlaces.
-import { api, esc, toast, modal } from './core.js?v=__V__';
+import { api, esc, toast, modal, esNativa, descargarBlob } from './core.js?v=__V__';
 import * as G from './graph.js?v=__V__';
 import { seccionFotos, SECCIONES_FOTOS } from './calc.js?v=__V__';
 import { construirDiapositivas, pptxPresentacion, imagenesDiapositivas, htmlPresentacion, videoPresentacion, formatoVideo } from './presentacion.js?v=__V__';
@@ -32,6 +32,7 @@ export async function abrirFinalizar(op, despues) {
         <label class="full">Mensaje (opcional)<textarea name="mensaje" rows="3" placeholder="Se informa que la operación ha sido finalizada…"></textarea></label>
         <label class="check full"><input type="checkbox" name="guardar" checked> Guardar estos destinatarios como predeterminados</label>
       </div>
+      ${casillaInvitado('Los archivos de la presentación se envían con enlaces públicos de solo lectura que se abren sin iniciar sesión (sin acceso a las carpetas de SharePoint); si la organización no los permite, se envían adjuntos.')}
       ${htmlFotos('Se agregan como diapositivas de <strong>Registro fotográfico</strong> en el PowerPoint, la presentación HTML y el video.')}
       <h3 style="margin:14px 0 6px">Archivos de la presentación</h3>
       <div class="btns">
@@ -46,7 +47,7 @@ export async function abrirFinalizar(op, despues) {
       let avisoCorreo = null;
       if (para.length) { try { await G.asegurarPermisoCorreo(); } catch (e) { avisoCorreo = e.message; } }
       const lista = fotos.map((f) => ({ ...f, desc: String(d[`foto:${f.id}`] || '').trim() }));
-      await ejecutar(op, { para, mensaje: d.mensaje, guardar: d.guardar, pptx: d.pptx, html: d.html, video: d.video && !!video, avisoCorreo, fotos: lista }, despues);
+      await ejecutar(op, { para, invitado: !!d.invitado, mensaje: d.mensaje, guardar: d.guardar, pptx: d.pptx, html: d.html, video: d.video && !!video, avisoCorreo, fotos: lista }, despues);
     },
   });
   const fotos = montarFotos(dlg, tab);
@@ -227,7 +228,14 @@ async function ejecutar(op, o, despues) {
     avance(0.85);
     paso('Guardando en SharePoint y enviando el correo');
     const r = await api(`/operaciones/${op.id}/finalizar`, { method: 'POST', body: {
-      destinatarios: o.avisoCorreo ? [] : o.para, mensaje: o.mensaje, guardar: o.guardar, archivos, progreso: (t) => { det.textContent = t; } } });
+      destinatarios: o.avisoCorreo ? [] : o.para, invitado: o.invitado, mensaje: o.mensaje, guardar: o.guardar, archivos, progreso: (t) => { det.textContent = t; } } });
+    // Invitados sin enlaces públicos: el correo va con los archivos adjuntos
+    if (r.adjuntar && o.para.length) {
+      paso('Enviando los archivos adjuntos para los invitados');
+      const m = await enviarAdjuntos({ archivos, para: o.para, asunto: `Operación finalizada: ${op.nave} · Orden ${op.orden}`, html: r.correo_html,
+        texto: `${o.mensaje ? `${o.mensaje}\n\n` : ''}Se adjuntan los archivos de la presentación de la operación ${op.nave} · Orden ${op.orden}. Se abren sin iniciar sesión.` });
+      r.correo = { ...r.correo, ok: m.modo === 'correo', error: null, modo: m.modo, omitidos: m.omitidos };
+    }
     avance(1);
     dlg.close(); dlg.remove();
     resultado(op, r, o, [...fallos, ...(r.fallos_subida || []).map((f) => ({ nombre: `${f.nombre} (al subir a SharePoint)`, error: f.error }))]);
@@ -244,6 +252,54 @@ async function ejecutar(op, o, despues) {
   }
 }
 
+/** Texto del resultado del envío (enlaces de la organización, enlaces públicos o archivos adjuntos). */
+export function avisoEnvio(c) {
+  const a = esc((c.para || []).join(', '));
+  const om = c.omitidos?.length ? `<br><span class="small">No se adjuntaron por su tamaño: ${c.omitidos.map(esc).join(', ')}.</span>` : '';
+  if (c.modo === 'correo') return `Correo enviado a: ${a} con los archivos adjuntos (se abren sin iniciar sesión).${om}`;
+  if (c.modo === 'outlook') return `Se abrió Outlook con los archivos adjuntos y los destinatarios (${a}): revise y pulse Enviar.${om}`;
+  if (c.modo === 'manual') return `Se descargaron los archivos y se abrió su correo para ${a}: adjúntelos y envíe.${om}`;
+  return `Correo enviado a: ${a}${c.invitado ? ' con enlaces públicos (se abren sin iniciar sesión)' : ''}.`;
+}
+/** Casilla "Invitado (sin cuenta Microsoft)" para los correos de presentaciones e informes. */
+export const casillaInvitado = (detalle) => `<label class="fx-inv" style="margin-top:10px"><input type="checkbox" name="invitado">
+  <span><strong>Invitado (sin cuenta Microsoft)</strong><small>${detalle}</small></span></label>`;
+
+const aBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+/**
+ * Envía archivos adjuntos a invitados: por correo desde la cuenta (si suman ≤ 2.8 MB); en la app Android, Outlook con
+ * los archivos adjuntos; en la PC, los descarga y abre el correo para adjuntarlos. Devuelve { modo, omitidos }.
+ */
+export async function enviarAdjuntos({ archivos, para, asunto, html, texto }) {
+  const total = archivos.reduce((a, x) => a + x.blob.size, 0);
+  if (total <= 2.8 * 1024 * 1024) {
+    try {
+      await G.asegurarPermisoCorreo();
+      await G.enviarCorreo({ para, asunto, html: html || `<p>${esc(texto)}</p>`, adjuntos: await Promise.all(archivos.map(async (x) => ({ nombre: x.nombre, tipo: x.blob.type || 'application/octet-stream', base64: await aBase64(x.blob) }))) });
+      return { modo: 'correo', omitidos: [] };
+    } catch { /* se intenta por Outlook o descarga */ }
+  }
+  if (esNativa() && (window.AndroidCorreo?.adjuntarVarios || window.AndroidCorreo?.adjuntar)) {
+    // Outlook del teléfono admite adjuntos grandes; los muy pesados (> 25 MB, p. ej. un video largo) se omiten
+    const van = archivos.filter((x) => x.blob.size <= 25 * 1024 * 1024), omitidos = archivos.filter((x) => !van.includes(x)).map((x) => x.nombre);
+    try {
+      let ok = false;
+      if (window.AndroidCorreo.adjuntarVarios) {
+        const lista = await Promise.all(van.map(async (x) => ({ nombre: x.nombre, tipo: x.blob.type || 'application/octet-stream', base64: await aBase64(x.blob) })));
+        ok = window.AndroidCorreo.adjuntarVarios(JSON.stringify(lista), para.join(','), asunto, texto);
+      } else {
+        const x = van.find((y) => /\.html$/.test(y.nombre)) || van[0]; // APK anterior: un solo archivo
+        ok = window.AndroidCorreo.adjuntar(await aBase64(x.blob), x.nombre, x.blob.type || 'application/octet-stream', para.join(','), asunto, texto);
+        omitidos.push(...van.filter((y) => y !== x).map((y) => y.nombre));
+      }
+      if (ok) return { modo: 'outlook', omitidos };
+    } catch { /* descarga */ }
+  }
+  archivos.forEach((x) => descargarBlob(x.blob, x.nombre));
+  G.abrirCorreo(`mailto:${para.join(',')}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(`${texto}\n\n(Adjunte los archivos descargados: ${archivos.map((x) => x.nombre).join(', ')})`)}`);
+  return { modo: 'manual', omitidos: [] };
+}
+
 function resultado(op, r, o, fallos = []) {
   const e = r.enlaces || {};
   const link = (u, t) => (u ? `<li><a href="${esc(u)}" target="_blank" rel="noopener">${t}</a></li>` : '');
@@ -258,7 +314,7 @@ function resultado(op, r, o, fallos = []) {
         ? `<div class="alert bad">No se pudo enviar el correo automático: ${esc(fallo)}</div>
            <p class="muted small">Puede enviarlo desde Outlook con los enlaces ya escritos (para habilitar el envío automático, TI debe permitir el permiso <em>Mail.Send</em> a la app en Entra ID).</p>
            <p><button type="button" class="btn primary" id="b-abrir-correo">Abrir correo en Outlook</button></p>`
-        : `<div class="alert ok">Correo enviado a: ${esc(r.correo.para.join(', '))}</div>`) : '<p class="muted">No se seleccionaron destinatarios.</p>'}`,
+        : `<div class="alert ok">${avisoEnvio(r.correo)}</div>`) : '<p class="muted">No se seleccionaron destinatarios.</p>'}`,
   });
   dlgR.querySelector('#b-abrir-correo')?.addEventListener('click', () => G.abrirCorreo(r.mailto));
   dlgR.querySelector('[data-cerrar]')?.addEventListener('click', () => { dlgR.close(); dlgR.remove(); });

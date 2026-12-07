@@ -182,6 +182,16 @@ export function sinOperacion() {
 
 /** ¿Corre dentro de la app nativa (Android / iOS, Capacitor)? */
 export const esNativa = () => !!window.Capacitor?.isNativePlatform?.();
+/** Lee la presentación HTML de SharePoint y la abre en el navegador del teléfono (app Android). */
+async function abrirHtmlEnNavegador(ruta) {
+  toast('Abriendo la presentación…');
+  try {
+    const G = await import('./graph.js?v=__V__');
+    const { texto } = await G.leerTexto(ruta);
+    const b64 = await aBase64(new Blob([texto], { type: 'text/html;charset=utf-8' }));
+    if (!window.AndroidEnlace.abrirArchivo(b64, ruta.split('/').pop(), 'text/html')) throw new Error('no se pudo abrir el navegador');
+  } catch (err) { toast(`No se pudo abrir la presentación: ${err.message}`, true); location.hash = `#/ver?f=${encodeURIComponent(ruta)}`; }
+}
 /* App Android: los enlaces externos (presentaciones en SharePoint, videos, reportes) se abren en una pestaña de Chrome
    integrada; así, al retroceder se vuelve a la app en lugar de quedar en PowerPoint, el navegador o el reproductor.
    (Sólo con la APK que trae AndroidEnlace; WhatsApp sigue abriendo su propia app.) */
@@ -190,6 +200,14 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href]');
   if (!a || a.hasAttribute('download')) return;
   let u; try { u = new URL(a.href, location.href); } catch { return; }
+  // Presentación HTML de una operación: en la app Android (con abrirArchivo) se abre directo en Chrome, sin SharePoint;
+  // al retroceder, Chrome cierra la pestaña y vuelve a la app
+  const fPres = u.origin === location.origin && /^#\/ver\?/.test(u.hash) ? new URLSearchParams(u.hash.split('?')[1]).get('f') : null;
+  if (fPres && /(^|\/)Presentaciones\//.test(fPres) && window.AndroidEnlace?.abrirArchivo) {
+    e.preventDefault(); e.stopPropagation();
+    abrirHtmlEnNavegador(fPres);
+    return;
+  }
   // Enlaces a la propia app (p. ej. la presentación HTML en el visor #/ver): se abren dentro de la app
   if (u.origin === location.origin && u.pathname === location.pathname && u.hash && a.target === '_blank') { e.preventDefault(); location.hash = u.hash; return; }
   if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || /(^|\.)wa\.me$|whatsapp\.com$/.test(u.hostname)) return;

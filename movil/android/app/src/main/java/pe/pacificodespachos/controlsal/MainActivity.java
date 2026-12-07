@@ -1,6 +1,9 @@
 package pe.pacificodespachos.controlsal;
 
 import android.content.ActivityNotFoundException;
+import java.util.ArrayList;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.util.Base64;
 import androidx.core.content.FileProvider;
 import java.io.File;
@@ -40,6 +43,32 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean abrir(String url) {
             if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return false;
+            return abrirEnPestana(url);
+        }
+
+        /**
+         * Abre un archivo generado por la app (p. ej. la presentación HTML) directo en el navegador del teléfono, sin pasar
+         * por SharePoint. Se lanza desde esta pantalla (sin tarea nueva): al retroceder, Chrome cierra la pestaña y
+         * vuelve a la app.
+         */
+        @JavascriptInterface
+        public boolean abrirArchivo(String base64, String nombre, String tipo) {
+            try {
+                File f = guardarTemporal("ver", base64, nombre == null || nombre.isEmpty() ? "presentacion.html" : nombre);
+                Uri uri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", f);
+                String mime = tipo == null || tipo.isEmpty() ? "text/html" : tipo;
+                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(i).setPackage("com.android.chrome")); }
+                    catch (ActivityNotFoundException e) {
+                        try { startActivity(Intent.createChooser(i, "Abrir con").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (Exception ignorado) { /* */ }
+                    }
+                });
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        private boolean abrirEnPestana(String url) {
             runOnUiThread(() -> {
                 try {
                     CustomTabsIntent tab = new CustomTabsIntent.Builder()
@@ -98,6 +127,42 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        /**
+         * Correo con varios archivos adjuntos (lista JSON [{nombre, tipo, base64}]): Outlook con destinatarios, asunto,
+         * mensaje y los archivos (presentaciones e informes para invitados sin cuenta Microsoft).
+         */
+        @JavascriptInterface
+        public boolean adjuntarVarios(String json, String para, String asunto, String mensaje) {
+            try {
+                JSONArray lista = new JSONArray(json);
+                ArrayList<Uri> uris = new ArrayList<>();
+                for (int k = 0; k < lista.length(); k++) {
+                    JSONObject o = lista.getJSONObject(k);
+                    File f = guardarTemporal("correo", o.getString("base64"), o.optString("nombre", "archivo-" + (k + 1)));
+                    uris.add(FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", f));
+                }
+                if (uris.isEmpty()) return false;
+                String[] dest = (para == null || para.trim().isEmpty()) ? new String[0] : para.trim().split("\\s*[,;]\\s*");
+                Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                i.setType("*/*");
+                i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                i.putExtra(Intent.EXTRA_EMAIL, dest);
+                if (asunto != null) i.putExtra(Intent.EXTRA_SUBJECT, asunto);
+                if (mensaje != null) i.putExtra(Intent.EXTRA_TEXT, mensaje);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    Intent o = new Intent(i);
+                    o.setPackage(OUTLOOK);
+                    startActivity(o);
+                } catch (ActivityNotFoundException e) {
+                    startActivity(Intent.createChooser(i, "Enviar archivos").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         /** Correo con un archivo adjunto (base64): Outlook con destinatarios, asunto, mensaje y el archivo. */
         @JavascriptInterface
         public boolean adjuntar(String base64, String nombre, String tipo, String para, String asunto, String mensaje) {
@@ -128,5 +193,14 @@ public class MainActivity extends BridgeActivity {
                 return false;
             }
         }
+    }
+
+    /** Guarda un archivo (base64) en la caché de la app, en la subcarpeta indicada, para compartirlo con FileProvider. */
+    private File guardarTemporal(String carpeta, String base64, String nombre) throws java.io.IOException {
+        File dir = new File(getCacheDir(), carpeta);
+        if (!dir.exists()) dir.mkdirs();
+        File f = new File(dir, nombre.replaceAll("[\\\\/:*?\"<>|]+", "-"));
+        try (FileOutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(base64, Base64.DEFAULT)); }
+        return f;
     }
 }
