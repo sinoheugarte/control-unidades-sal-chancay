@@ -989,7 +989,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
     prog(`Subiendo ${a.nombre} a SharePoint…`);
     const ruta2 = `${carpetaPresentacion(op)}/${a.nombre}`;
     await G.subirArchivo(ruta2, a.blob);
-    enlaces[a.clave] = await G.crearEnlace(ruta2);
+    enlaces[a.clave] = await G.enlaceVisor(ruta2); // sólo el archivo: el visor no muestra la carpeta
   }
   prog('Marcando la operación como FINALIZADA…');
   const urlApp = `${G.appUrl()}#/tablero?op=${op.id}`;

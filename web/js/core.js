@@ -190,6 +190,8 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href]');
   if (!a || a.hasAttribute('download')) return;
   let u; try { u = new URL(a.href, location.href); } catch { return; }
+  // Enlaces a la propia app (p. ej. la presentación HTML en el visor #/ver): se abren dentro de la app
+  if (u.origin === location.origin && u.pathname === location.pathname && u.hash && a.target === '_blank') { e.preventDefault(); location.hash = u.hash; return; }
   if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || /(^|\.)wa\.me$|whatsapp\.com$/.test(u.hostname)) return;
   e.preventDefault(); e.stopPropagation();
   window.AndroidEnlace.abrir(u.href);

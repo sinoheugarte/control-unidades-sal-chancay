@@ -60,7 +60,7 @@ async function generar(d, op, base, f, fotos = []) {
     if (f.sp) {
       paso('Guardando en SharePoint…', 1);
       const carpeta = `Presentaciones/${seguro(`${op.nave} - ORDEN ${op.orden}`)}/Informe cliente`;
-      for (const r of res) { try { await G.subirArchivo(`${carpeta}/${r.nombre}`, r.blob, r.blob.type); r.url = await G.crearEnlace(`${carpeta}/${r.nombre}`); } catch (e) { r.error = e.message; } }
+      for (const r of res) { try { await G.subirArchivo(`${carpeta}/${r.nombre}`, r.blob, r.blob.type); r.url = await G.enlaceVisor(`${carpeta}/${r.nombre}`); } catch (e) { r.error = e.message; } }
     }
   } catch (e) { toast(`No se pudo generar el informe: ${e.message}`, true); } finally { prog.close(); prog.remove(); }
   if (!res.length) return;

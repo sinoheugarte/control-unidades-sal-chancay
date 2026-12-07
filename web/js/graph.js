@@ -292,6 +292,27 @@ export async function subirArchivo(ruta, blob, tipo) {
   return res;
 }
 
+/**
+ * Enlace "sólo el archivo" para presentaciones e informes: abre un visor que no deja ver la carpeta de SharePoint
+ * (ni al retroceder). PowerPoint/Word/Excel → visor de Office; video, PDF e imágenes → visor incrustado de SharePoint;
+ * HTML → visor de reportes de la app (#/ver). Antes crea el enlace de organización para dar permiso de lectura.
+ */
+export async function enlaceVisor(ruta) {
+  const item = await g(`${await rutaItem(ruta)}?$select=id,name,webUrl,sharepointIds`);
+  let compartido = item.webUrl;
+  try {
+    const l = await g(`drives/${await drive()}/items/${item.id}/createLink`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'view', scope: 'organization' }) });
+    compartido = l.link?.webUrl || compartido;
+  } catch { /* sin permiso para crear enlaces: se usa la URL del archivo */ }
+  const ext = String(item.name || ruta).split('.').pop().toLowerCase();
+  if (ext === 'html' || ext === 'htm') return `${appUrl()}#/ver?s=${tokenCompartido(compartido)}`;
+  const site = item.sharepointIds?.siteUrl, uid = String(item.sharepointIds?.listItemUniqueId || '').replace(/[{}]/g, '');
+  if (site && uid) {
+    if (['pptx', 'ppt', 'docx', 'doc', 'xlsx', 'xls'].includes(ext)) return `${site}/_layouts/15/Doc.aspx?sourcedoc=%7B${uid}%7D&action=embedview`;
+    return `${site}/_layouts/15/embed.aspx?UniqueId=${uid}`;
+  }
+  return compartido;
+}
 /** Enlace para ver el archivo (para personas de la organización). Si la política no lo permite, usa la URL del archivo. */
 export async function crearEnlace(ruta) {
   const item = await g(`${await rutaItem(ruta)}?$select=id,webUrl`);
