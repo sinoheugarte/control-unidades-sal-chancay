@@ -207,6 +207,18 @@ export async function leerTexto(nombre) {
   return { texto: await d.text(), webUrl: meta.webUrl };
 }
 
+/** Lee un archivo binario (p. ej. una foto guardada de la presentación) y lo devuelve como Blob. */
+export async function leerBinario(nombre) {
+  const ruta = await rutaItem(nombre);
+  const r = await g(ruta, { raw: true });
+  if (!r.ok) throw Object.assign(new Error(`No se pudo leer ${nombre.split('/').pop()} (${r.status})`), { status: r.status });
+  const meta = await r.json();
+  const url = meta['@microsoft.graph.downloadUrl'];
+  const d = url ? await fetch(url) : await g(`${ruta}:/content`, { raw: true });
+  if (!d.ok) throw new Error(`No se pudo descargar ${nombre.split('/').pop()} (${d.status})`);
+  return d.blob();
+}
+
 /** Guarda un JSON. Con etag, falla con status 412 si otro usuario lo modificó antes. */
 export async function guardarJSON(nombre, data, etag) {
   const headers = { 'Content-Type': 'application/json' };

@@ -50,11 +50,11 @@ export async function abrirFinalizar(op, despues) {
       await ejecutar(op, { para, invitado: !!d.invitado, mensaje: d.mensaje, guardar: d.guardar, pptx: d.pptx, html: d.html, video: d.video && !!video, avisoCorreo, fotos: lista }, despues);
     },
   });
-  const fotos = montarFotos(dlg, tab);
+  const fotos = montarFotos(dlg, tab, op.presentacion?.fotos); // al regenerar: las fotos ya guardadas
 }
 
 /** Selector de fotos dentro de un diálogo (botón #fin-fotos, lista #fin-fotos-lista). Devuelve el arreglo vivo de fotos. */
-export function montarFotos(dlg, d = null) {
+export function montarFotos(dlg, d = null, previas = null) {
   const fotos = [];
   const seccion = seccionFotos(d); // proceso de acopio o de embarque según la fecha de la foto
   const pintar = () => {
@@ -95,6 +95,26 @@ export function montarFotos(dlg, d = null) {
     fotos.sort((x, y) => x.fecha - y.fecha);
     pintar();
   });
+  // Fotos ya guardadas con la presentación (Finalizar): se cargan para reutilizarlas; se pueden quitar o agregar más
+  if (previas?.length) (async () => {
+    const n = dlg.querySelector('#fin-fotos-n');
+    let fallidas = 0;
+    for (const [i, p] of previas.entries()) {
+      if (!dlg.isConnected) return;
+      n.textContent = `Cargando las fotos de la presentación… ${i + 1} de ${previas.length}`;
+      try {
+        const blob = await G.leerBinario(p.ruta);
+        const src = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(blob); });
+        if (fotos.length >= MAX_FOTOS) break;
+        guardarDesc();
+        fotos.push({ id: `p${i}${Math.random().toString(36).slice(2, 6)}`, src, w: p.w, h: p.h, fecha: p.fecha, fechaExif: p.fechaExif, desc: p.desc || '' });
+        fotos.sort((x, y) => (x.fecha || 0) - (y.fecha || 0));
+        pintar();
+      } catch { fallidas++; }
+    }
+    pintar();
+    if (fallidas) toast(`No se pudieron cargar ${fallidas} foto${fallidas > 1 ? 's' : ''} de la presentación`, true);
+  })();
   dlg.querySelector('#fin-fotos-lista').addEventListener('click', (e) => {
     const id = e.target.closest('[data-quitar]')?.dataset.quitar; if (!id) return;
     guardarDesc(); fotos.splice(fotos.findIndex((f) => f.id === id), 1); pintar();
@@ -228,7 +248,8 @@ async function ejecutar(op, o, despues) {
     avance(0.85);
     paso('Guardando en SharePoint y enviando el correo');
     const r = await api(`/operaciones/${op.id}/finalizar`, { method: 'POST', body: {
-      destinatarios: o.avisoCorreo ? [] : o.para, invitado: o.invitado, mensaje: o.mensaje, guardar: o.guardar, archivos, progreso: (t) => { det.textContent = t; } } });
+      destinatarios: o.avisoCorreo ? [] : o.para, invitado: o.invitado, mensaje: o.mensaje, guardar: o.guardar, archivos,
+      fotos: (o.fotos || []).map((f) => ({ src: f.src, desc: f.desc, fecha: f.fecha, fechaExif: f.fechaExif, w: f.w, h: f.h })), progreso: (t) => { det.textContent = t; } } });
     // Invitados sin enlaces públicos: el correo va con los archivos adjuntos
     if (r.adjuntar && o.para.length) {
       paso('Enviando los archivos adjuntos para los invitados');

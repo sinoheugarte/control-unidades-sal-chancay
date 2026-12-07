@@ -1003,11 +1003,24 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
     } catch (e) { fallosSubida.push({ nombre: a.nombre, error: e.message }); }
   }
   if ((b.archivos || []).length && !Object.keys(enlaces).length) throw err(502, `No se pudo subir ningún archivo a SharePoint. ${fallosSubida.map((f) => f.error).join(' · ')}`);
+  // Fotos del registro fotográfico: se guardan junto a la presentación para reutilizarlas en el Informe para el cliente
+  let fotosGuardadas;
+  if (Array.isArray(b.fotos)) {
+    fotosGuardadas = [];
+    for (const [k, f] of b.fotos.entries()) {
+      prog(`Guardando las fotos en SharePoint… ${k + 1} de ${b.fotos.length}`);
+      const ruta3 = `${carpetaPresentacion(op)}/Fotos/foto-${String(k + 1).padStart(2, '0')}.jpg`;
+      try {
+        await G.subirArchivo(ruta3, await (await fetch(f.src)).blob(), 'image/jpeg');
+        fotosGuardadas.push({ ruta: ruta3, desc: f.desc || '', fecha: f.fecha || null, fechaExif: !!f.fechaExif, w: f.w, h: f.h });
+      } catch (e) { fallosSubida.push({ nombre: `foto ${k + 1}`, error: e.message }); }
+    }
+  }
   prog('Marcando la operación como FINALIZADA…');
   const urlApp = `${G.appUrl()}#/tablero?op=${op.id}`;
   await mutarOp(id, (D) => {
     Object.assign(D.operacion, { estado: 'FINALIZADA', finalizada_en: ahora(), finalizada_por: yo.nombre || yo.email,
-      presentacion: { ...(D.operacion.presentacion || {}), ...enlaces, carpeta: carpetaPresentacion(op), generada_en: ahora() } });
+      presentacion: { ...(D.operacion.presentacion || {}), ...enlaces, carpeta: carpetaPresentacion(op), generada_en: ahora(), ...(fotosGuardadas ? { fotos: fotosGuardadas } : {}) } });
     historial(D, 'finalizar', { destinatarios: para });
   });
   if (b.guardar && para.length) await mutar(INDICE, (I) => { I.finalizacion = { ...(I.finalizacion || {}), destinatarios: para }; });

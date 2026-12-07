@@ -16,7 +16,7 @@ export async function abrirInforme(op) {
     body: `<p class="muted" style="margin-top:0">Análisis completo de la operación (cumplimiento, ritmos, jornadas, transportistas, flota, atención en puerto,
       balance de pesos, hallazgos y recomendaciones) en ${prev.length} diapositivas con diseño para presentar al cliente.</p>
       <div class="inf-prev">${prev.map((src, i) => `<img src="${src}" alt="Diapositiva ${i + 1}" loading="lazy">`).join('')}</div>
-      ${htmlFotos('Se agregan como diapositivas de <strong>Registro fotográfico</strong> en el PDF, el PowerPoint (y Canva) y el video animado.')}
+      ${htmlFotos('Se agregan como diapositivas de <strong>Registro fotográfico</strong> en el PDF, el PowerPoint (y Canva) y el video animado. Ya vienen cargadas las fotos de la presentación de la operación: puede quitar alguna o agregar más.')}
       <h3 style="margin:14px 0 8px">Formatos</h3>
       <div class="pant-sel">
         <label class="pant"><input type="checkbox" name="pdf" checked><span class="ico" style="--c:#dc2626">PDF</span><span>PDF del informe</span></label>
@@ -45,7 +45,7 @@ export async function abrirInforme(op) {
       setTimeout(() => generar(d, op, base, f, lista), 0);
     },
   });
-  const fotos = montarFotos(dlg, d);
+  const fotos = montarFotos(dlg, d, op.presentacion?.fotos || d.operacion?.presentacion?.fotos); // las fotos de la presentación, ya cargadas
   return dlg;
 }
 
