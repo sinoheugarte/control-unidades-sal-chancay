@@ -832,6 +832,12 @@ async function hojaTransportista(wb, op, t, viajes) {
   ws.getCell(`H${f + 2}`).value = (op.empresa || 'PACIFICO DESPACHOS S.A.C.').trim();
   ws.getCell(`H${f}`).border = { top: { style: 'thin' } };
   ws.getCell(`H${f}`).font = { bold: true };
+  // Jefe de transporte (sólo si está registrado en la operación)
+  if (op.jefe_transporte) {
+    ws.getCell(`E${f}`).value = op.jefe_transporte; ws.getCell(`E${f}`).font = { bold: true }; ws.getCell(`E${f}`).border = { top: { style: 'thin' } };
+    ws.getCell(`E${f + 1}`).value = 'Jefe de Transporte';
+    ws.getCell(`E${f + 2}`).value = (op.empresa || 'PACIFICO DESPACHOS S.A.C.').trim();
+  }
   ws.pageSetup.printTitlesRow = '11:11';
 }
 

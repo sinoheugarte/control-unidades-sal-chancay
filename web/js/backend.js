@@ -245,7 +245,7 @@ async function mutarOp(id, fn) {
 
 /* ---------------- operaciones ---------------- */
 const OP_CAMPOS = ['nave', 'orden', 'manifiesto', 'dam', 'eta', 'cliente', 'producto', 'referencia', 'punto_salida', 'punto_llegada',
-  'empresa', 'coordinador', 'fecha_inicio', 'tn_programadas', 'tn_embarque_programadas', 'tn_draft_sgs', 'params', 'estado', 'anio', 'inicio_acopio', 'fin_acopio'];
+  'empresa', 'coordinador', 'jefe_transporte', 'fecha_inicio', 'tn_programadas', 'tn_embarque_programadas', 'tn_draft_sgs', 'params', 'estado', 'anio', 'inicio_acopio', 'fin_acopio'];
 function opDesdeBody(b) {
   const o = {};
   for (const k of OP_CAMPOS) {
@@ -1181,7 +1181,7 @@ ruta('PUT', '/usuarios-config', async (p, b) => {
 function portalDir(email) { return `Portal/${String(email).toLowerCase()}`; }
 const publicado = new Map(); // archivo -> JSON publicado en esta sesión (evita reescrituras)
 
-const CAMPOS_OP_PORTAL = ['id', 'nave', 'orden', 'cliente', 'producto', 'dam', 'referencia', 'fecha_inicio', 'punto_salida', 'punto_llegada', 'empresa', 'coordinador', 'estado', 'eta'];
+const CAMPOS_OP_PORTAL = ['id', 'nave', 'orden', 'cliente', 'producto', 'dam', 'referencia', 'fecha_inicio', 'punto_salida', 'punto_llegada', 'empresa', 'coordinador', 'jefe_transporte', 'estado', 'eta'];
 const CAMPOS_VIAJE_PORTAL = ['nro', 'fecha_despacho', 'jornada_despacho', 'transportista_nombre', 'placa', 'guia', 'peso_origen', 'ticket', 'peso_destino_calc', 'status', 'vuelta'];
 
 function vistaTransportista(D, I, tid) {

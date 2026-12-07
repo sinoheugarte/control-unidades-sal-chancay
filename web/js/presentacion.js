@@ -109,7 +109,7 @@ export function construirDiapositivas(d, fotos = []) {
   if (fotos.length) {
     diapositivasFotos(fotos, seccionFotos(d)).forEach((g) => S.push({ tipo: 'fotos', titulo: `Registro fotográfico · ${g.nombre}`, sub: g.n > 1 ? `${g.k} de ${g.n}` : '', fotos: g.fotos }));
   }
-  S.push({ tipo: 'cierre', titulo: 'Operación finalizada', lineas: [`${op.nave} · ORDEN ${op.orden}`, `${n2(t.tn_acopio)} TN acopiadas en ${n0(t.viajes)} viajes`, op.coordinador ? `Coordinador de transporte: ${op.coordinador}` : '', (op.empresa || '').trim()].filter(Boolean) });
+  S.push({ tipo: 'cierre', titulo: 'Operación finalizada', lineas: [`${op.nave} · ORDEN ${op.orden}`, `${n2(t.tn_acopio)} TN acopiadas en ${n0(t.viajes)} viajes`, op.jefe_transporte ? `Jefe de transporte: ${op.jefe_transporte}` : '', op.coordinador ? `Coordinador de transporte: ${op.coordinador}` : '', (op.empresa || '').trim()].filter(Boolean) });
   return S;
 }
 const fechaHora = (s) => (s ? `${fecha(s)} ${String(s).slice(11, 16)}` : '—');

@@ -200,7 +200,8 @@ function pintar(ctx, s, i, total, A, G, logo, p) {
       txt(ctx, 'Gracias', W / 2, 520, { size: 150, peso: 900, align: 'center', alpha: a2 });
       txt(ctx, `${op.nave} · Orden ${op.orden} — operación finalizada con éxito`, W / 2, 610, { size: 40, peso: 600, color: '#bae6fd', align: 'center', alpha: fase(p, 0.3, 0.6), max: W - 200 });
       txt(ctx, `${n3(t.tn_acopio)} TN acopiadas en ${n0(t.viajes)} viajes`, W / 2, 690, { size: 34, peso: 600, color: C.mut, align: 'center', alpha: fase(p, 0.4, 0.7) });
-      if (op.coordinador) txt(ctx, `Coordinador de transporte: ${op.coordinador}`, W / 2, 760, { size: 28, peso: 500, color: C.mut, align: 'center', alpha: fase(p, 0.5, 0.8) });
+      const firmas = [op.jefe_transporte && `Jefe de transporte: ${op.jefe_transporte}`, op.coordinador && `Coordinador de transporte: ${op.coordinador}`].filter(Boolean);
+      firmas.forEach((l, k) => txt(ctx, l, W / 2, 760 + k * 44, { size: 28, peso: 500, color: C.mut, align: 'center', alpha: fase(p, 0.5 + k * 0.1, 0.8 + k * 0.1) }));
     }
     return;
   }

@@ -148,6 +148,14 @@ async function paginaTransportista(doc, op, t, viajes) {
   doc.setFont('helvetica', 'normal');
   doc.text('Coordinador de Transporte', w - 57.5, fy + 5, { align: 'center' });
   doc.text((op.empresa || 'PACIFICO DESPACHOS S.A.C.').trim(), w - 57.5, fy + 10, { align: 'center' });
+  // Jefe de transporte (sólo si está registrado en la operación)
+  if (op.jefe_transporte) {
+    doc.line(w - 180, fy - 4, w - 105, fy - 4);
+    doc.setFont('helvetica', 'bold'); doc.text(op.jefe_transporte, w - 142.5, fy, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.text('Jefe de Transporte', w - 142.5, fy + 5, { align: 'center' });
+    doc.text((op.empresa || 'PACIFICO DESPACHOS S.A.C.').trim(), w - 142.5, fy + 10, { align: 'center' });
+  }
 }
 
 export async function pdfTransportista(op, t, viajes) {

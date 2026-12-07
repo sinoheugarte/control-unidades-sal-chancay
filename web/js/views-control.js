@@ -829,9 +829,12 @@ export async function vReporteTransportista(view) {
         { t: 'Transporte', k: 'transportista_nombre' }, { t: 'Placa', k: 'placa' }, { t: `Guía R. ${SE.origenCorto}`, k: 'guia' },
         { t: `Ticket ${SE.puertoCorto}`, k: 'ticket' }, { t: `Peso x unid ${SE.puertoCorto}`, k: 'peso_destino_calc', n: 1 },
       ], vs, { empty: 'Sin viajes', foot: ['Total', '', num(vs.length, 0), '', '', '', '', num(sum('peso_destino_calc'))] })}</div>
-      <div class="grid g2" style="margin-top:28px">
+      <div style="margin-top:28px;display:flex;flex-wrap:wrap;gap:22px;justify-content:space-between;align-items:flex-start">
         <div><strong>** CONFORMIDAD ACEPTADA **</strong><br>FECHA:<br>APROBADO: ${esc((op.coordinador || '').toUpperCase())}</div>
-        <div style="text-align:center;border-top:1px solid var(--text);padding-top:6px;max-width:300px;justify-self:end;width:100%"><strong>${esc(op.coordinador || '')}</strong><br>Coordinador de Transporte<br>${esc((op.empresa || '').trim())}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:22px;justify-content:flex-end">
+          ${op.jefe_transporte ? `<div style="text-align:center;border-top:1px solid var(--text);padding-top:6px;min-width:220px"><strong>${esc(op.jefe_transporte)}</strong><br>Jefe de Transporte<br>${esc((op.empresa || '').trim())}</div>` : ''}
+          <div style="text-align:center;border-top:1px solid var(--text);padding-top:6px;min-width:220px"><strong>${esc(op.coordinador || '')}</strong><br>Coordinador de Transporte<br>${esc((op.empresa || '').trim())}</div>
+        </div>
       </div>
     </div>`;
   $('#sel-t').addEventListener('change', (e) => { location.hash = `#/reporte-transportista?t=${e.target.value}`; });
