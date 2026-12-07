@@ -211,7 +211,11 @@ async function ejecutar(op, o, despues) {
   // Pantalla encendida mientras se genera: en el teléfono, si se apaga o se cambia de app, el video se interrumpe
   let bloqueo = null;
   try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* sin permiso: sigue igual */ }
-  const aviso = () => { if (document.hidden) det.textContent = 'Mantenga la app abierta y la pantalla encendida hasta terminar.'; };
+  const aviso = async () => {
+    if (document.hidden) { det.textContent = 'Mantenga la app abierta y la pantalla encendida hasta terminar.'; return; }
+    // Android suelta el bloqueo al salir de la app: se vuelve a tomar al regresar
+    try { if (!bloqueo || bloqueo.released) bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* */ }
+  };
   document.addEventListener('visibilitychange', aviso);
   // Cada archivo por separado: si uno falla (p. ej. el video en el teléfono), se guardan los demás
   const intentar = async (nombre, fn) => { try { return await fn(); } catch (e) { fallos.push({ nombre, error: e?.message || String(e) }); if (actual) actual.textContent = `✕ ${actual.dataset.t} (no se pudo)`; actual = null; return null; } };

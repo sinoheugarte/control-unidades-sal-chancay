@@ -57,6 +57,16 @@ async function generar(d, op, base, f, fotos = []) {
     <div class="bar" style="width:min(420px,80vw)"><i id="inf-bar" style="width:0%;animation:none"></i></div></div>` });
   const paso = (t, frac) => { const e = prog.querySelector('#inf-paso'); if (e) e.textContent = t; const b = prog.querySelector('#inf-bar'); if (b && frac != null) b.style.width = `${Math.round(frac * 100)}%`; };
   const res = [];
+  // Pantalla encendida mientras se genera (en el teléfono, si se apaga o se cambia de app, el video se interrumpe)
+  let bloqueo = null;
+  try { bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* sin permiso: sigue igual */ }
+  const reactivar = async () => {
+    if (document.hidden) return;
+    try { if (!bloqueo || bloqueo.released) bloqueo = await navigator.wakeLock?.request('screen'); } catch { /* */ }
+  };
+  const aviso = () => { if (document.hidden) paso('Mantenga la app abierta y la pantalla encendida hasta terminar…'); else reactivar(); };
+  document.addEventListener('visibilitychange', aviso);
+  prog.querySelector('.cargando')?.insertAdjacentHTML('beforeend', '<small class="muted">Mantenga la pantalla encendida y la app abierta hasta terminar.</small>');
   try {
     for (const [i, k] of pasos.entries()) {
       const fr = i / pasos.length;
@@ -82,7 +92,11 @@ async function generar(d, op, base, f, fotos = []) {
       }
     }
     if (f.para?.length && res.length) { paso('Enviando el correo…', 1); envio = await enviarInforme(op, f, res); }
-  } catch (e) { toast(`No se pudo generar el informe: ${e.message}`, true); } finally { prog.close(); prog.remove(); }
+  } catch (e) { toast(`No se pudo generar el informe: ${e.message}`, true); } finally {
+    prog.close(); prog.remove();
+    document.removeEventListener('visibilitychange', aviso);
+    try { await bloqueo?.release(); } catch { /* */ }
+  }
   if (!res.length) return;
   res.forEach((r) => descargarBlob(r.blob, r.nombre));
   const dl = modal({
