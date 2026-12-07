@@ -279,6 +279,7 @@ export function avisoEnvio(c) {
   const om = c.omitidos?.length ? `<br><span class="small">No se adjuntaron por su tamaño: ${c.omitidos.map(esc).join(', ')}.</span>` : '';
   if (c.modo === 'correo') return `Correo enviado a: ${a} con los archivos adjuntos (se abren sin iniciar sesión).${om}`;
   if (c.modo === 'outlook') return `Se abrió Outlook con los archivos adjuntos y los destinatarios (${a}): revise y pulse Enviar.${om}`;
+  if (c.modo === 'outlook-enlaces') return `Se abrió su correo (Outlook) con los destinatarios (${a}) y los enlaces del informe${c.invitado ? ' (se abren sin iniciar sesión)' : ''}: revise y pulse Enviar.`;
   if (c.modo === 'manual') return `Se descargaron los archivos y se abrió su correo para ${a}: adjúntelos y envíe.${om}`;
   return `Correo enviado a: ${a}${c.invitado ? ' con enlaces públicos (se abren sin iniciar sesión)' : ''}.`;
 }

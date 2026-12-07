@@ -116,9 +116,17 @@ async function enviarInforme(op, f, res) {
     <p style="font-size:12px;color:#5e6b7c">${f.invitado ? (lista ? 'Los archivos se abren sin iniciar sesión (enlace de solo lectura).' : 'Se adjuntan los archivos del informe: se abren sin iniciar sesión.') : 'Ingrese con su usuario corporativo de Microsoft 365.'}</p></div></div>`;
   try {
     if (conEnlaces) {
-      await G.asegurarPermisoCorreo();
-      await G.enviarCorreo({ para, asunto, html: cuerpo(f.invitado ? publicos : guardados) });
-      return { para, invitado: !!f.invitado, modo: null };
+      const lista = f.invitado ? publicos : guardados;
+      try {
+        await G.asegurarPermisoCorreo();
+        await G.enviarCorreo({ para, asunto, html: cuerpo(lista) });
+        return { para, invitado: !!f.invitado, modo: null };
+      } catch {
+        // Sin envío automático (p. ej. en la app del teléfono): Outlook con destinatarios, asunto, mensaje y enlaces
+        const texto = `${f.mensaje ? `${f.mensaje}\n\n` : ''}${lista.map((r) => `${r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`}: ${f.invitado ? r.publico : r.url}`).join('\n')}${f.invitado ? '\n\n(Se abren sin iniciar sesión.)' : ''}`;
+        G.abrirCorreo(`mailto:${para.join(',')}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`);
+        return { para, invitado: !!f.invitado, modo: 'outlook-enlaces' };
+      }
     }
     // Invitados sin enlaces públicos (o archivos no guardados): adjuntos
     const m = await enviarAdjuntos({ archivos: res.map((r) => ({ nombre: r.nombre, blob: r.blob })), para, asunto, html: cuerpo(null),
