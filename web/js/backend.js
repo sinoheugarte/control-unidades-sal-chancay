@@ -963,6 +963,8 @@ function correoHTML(op, res, enlaces, urlApp, mensaje, emb = {}, invitado = fals
    <tr><td style="padding:4px 14px 4px 0;color:#5e6b7c">TN Draft SGS</td><td><strong>${op.tn_draft_sgs != null ? nf2(op.tn_draft_sgs) : '—'}</strong>${op.tn_draft_sgs != null && emb.tn != null ? ` <span style="color:#5e6b7c">(dif. draft − embarque: ${nf2(op.tn_draft_sgs - emb.tn)})</span>` : ''}</td></tr></table>
   ${invitado ? '' : `<p style="margin:6px 0">${boton(urlApp, 'Ingresar a la aplicación', '#1F4E79')}</p>`}
   <p style="margin:6px 0">${enlaces.pptx ? boton(enlaces.pptx, 'Presentación PowerPoint', '#C55A11') : ''}${enlaces.html ? boton(enlaces.html, 'Presentación HTML', '#2E75B6') : ''}${enlaces.video ? boton(enlaces.video, 'Video', '#1D7A4F') : ''}</p>
+  ${(() => { const dsc = enlaces.descargas || {}; const l = [['pptx', 'PowerPoint'], ['video', 'Video']].filter(([k]) => dsc[k] && enlaces[k]);
+    return l.length ? `<p style="margin:2px 0 8px;font-size:13px;color:#5e6b7c">Descargar: ${l.map(([k, t]) => `<a href="${escH(dsc[k])}" style="color:#1F4E79;font-weight:600">${t}</a>`).join(' · ')}</p>` : ''; })()}
   <p style="font-size:12px;color:#5e6b7c">${invitado ? 'Los archivos se abren sin iniciar sesión (enlace de solo lectura). La presentación HTML se descarga y se abre con el navegador.'
     : 'Ingrese con su usuario corporativo de Microsoft 365 asignado. Los archivos están guardados en SharePoint (sitio PacificoTP).'}</p>
   </div></div>`;
@@ -989,6 +991,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
   const fallosSubida = [];
   // Invitados (sin cuenta Microsoft): enlaces públicos de sólo lectura a cada archivo
   const publicos = {};
+  const descargas = {}; // enlaces "Descargar" (bajan el archivo sin mostrar la carpeta)
   let sinPublico = null;
   for (const a of b.archivos || []) {
     const mb = (a.blob.size / 1048576).toFixed(1);
@@ -999,6 +1002,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
       await G.subirArchivo(ruta2, a.blob, undefined, (p) => prog(`Subiendo ${a.nombre} (${mb} MB) a SharePoint… ${Math.round(p * 100)} %`));
       enlaces[a.clave] = await G.enlaceVisor(ruta2); // sólo el archivo: el visor no muestra la carpeta
       if (a.clave === 'html') enlaces.html_ruta = ruta2; // para abrirla dentro de la app sin descargarla
+      try { descargas[a.clave] = await G.enlaceDescarga(ruta2); } catch { /* sin enlace de descarga */ }
       if (b.invitado && !sinPublico) { try { publicos[a.clave] = await G.enlacePublico(ruta2); } catch (e) { sinPublico = e.message; } }
     } catch (e) { fallosSubida.push({ nombre: a.nombre, error: e.message }); }
   }
@@ -1020,7 +1024,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
   const urlApp = `${G.appUrl()}#/tablero?op=${op.id}`;
   await mutarOp(id, (D) => {
     Object.assign(D.operacion, { estado: 'FINALIZADA', finalizada_en: ahora(), finalizada_por: yo.nombre || yo.email,
-      presentacion: { ...(D.operacion.presentacion || {}), ...enlaces, carpeta: carpetaPresentacion(op), generada_en: ahora(), ...(fotosGuardadas ? { fotos: fotosGuardadas } : {}) } });
+      presentacion: { ...(D.operacion.presentacion || {}), ...enlaces, carpeta: carpetaPresentacion(op), generada_en: ahora(), descargas: { ...(D.operacion.presentacion?.descargas || {}), ...descargas }, ...(fotosGuardadas ? { fotos: fotosGuardadas } : {}) } });
     historial(D, 'finalizar', { destinatarios: para });
   });
   if (b.guardar && para.length) await mutar(INDICE, (I) => { I.finalizacion = { ...(I.finalizacion || {}), destinatarios: para }; });
@@ -1034,7 +1038,9 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
       const D = await datosOp(id);
       await G.asegurarPermisoCorreo();
       await G.enviarCorreo({ para, asunto: `Operación finalizada: ${op.nave} · Orden ${op.orden} — ${nombreReporte(op)}`,
-        html: correoHTML(D.operacion, calcularResumen(D, await leer(INDICE)), b.invitado ? publicos : (D.operacion.presentacion || {}), urlApp, b.mensaje, { tn: tnEmbarcadas(D) }, !!b.invitado) });
+        html: correoHTML(D.operacion, calcularResumen(D, await leer(INDICE)), b.invitado
+          ? { ...publicos, descargas: Object.fromEntries(Object.entries(publicos).map(([k, u]) => [k, G.descargaPublica(u)])) }
+          : (D.operacion.presentacion || {}), urlApp, b.mensaje, { tn: tnEmbarcadas(D) }, !!b.invitado) });
       correo.ok = true;
     } catch (e) { correo.error = e.message; }
   }

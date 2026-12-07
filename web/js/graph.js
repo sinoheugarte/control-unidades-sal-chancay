@@ -355,6 +355,14 @@ export async function enlacePublico(ruta) {
   if (!u || l.link?.scope !== 'anonymous') throw new Error('la organización no permite enlaces públicos');
   return /\.html?$/i.test(item.name || ruta) ? `${u}${u.includes('?') ? '&' : '?'}download=1` : u;
 }
+/** Enlace que descarga directamente el archivo (para personas de la organización), sin mostrar la carpeta. */
+export async function enlaceDescarga(ruta) {
+  const item = await g(`${await rutaItem(ruta)}?$select=id,webUrl,sharepointIds`);
+  const site = item.sharepointIds?.siteUrl, uid = String(item.sharepointIds?.listItemUniqueId || '').replace(/[{}]/g, '');
+  return site && uid ? `${site}/_layouts/15/download.aspx?UniqueId=${uid}` : `${item.webUrl}${String(item.webUrl).includes('?') ? '&' : '?'}download=1`;
+}
+/** Versión "descargar" de un enlace público (cualquier persona con el enlace). */
+export const descargaPublica = (u) => (/[?&]download=1/.test(u) ? u : `${u}${u.includes('?') ? '&' : '?'}download=1`);
 /** Enlace para ver el archivo (para personas de la organización). Si la política no lo permite, usa la URL del archivo. */
 export async function crearEnlace(ruta) {
   const item = await g(`${await rutaItem(ruta)}?$select=id,webUrl`);

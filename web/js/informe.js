@@ -341,6 +341,13 @@ export async function pdfInforme(d, fotos = []) {
   return doc.output('blob');
 }
 
+/* ===================== HTML (se abre en cualquier navegador, sin iniciar sesión) ===================== */
+export async function htmlInforme(d, fotos = []) {
+  const P = await preparar(d, fotos); const ims = await imagenes(P);
+  const { htmlPresentacion } = await import('./presentacion.js?v=__V__');
+  return htmlPresentacion(P.A.op, ims, 'Informe de operación');
+}
+
 /* ===================== PowerPoint (también para Canva) ===================== */
 const cargados = new Map();
 function cargarScript(src) {

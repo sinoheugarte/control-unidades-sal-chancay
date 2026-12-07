@@ -1,7 +1,7 @@
 // Ventana "Informe para el cliente": elige formatos, genera y (opcional) guarda en SharePoint.
 import { api, esc, toast, modal, descargarBlob } from './core.js?v=__V__';
 import * as G from './graph.js?v=__V__';
-import { pdfInforme, pptxInforme, videoInforme, formatoVideoAudio, vistaPrevia } from './informe.js?v=__V__';
+import { pdfInforme, htmlInforme, pptxInforme, videoInforme, formatoVideoAudio, vistaPrevia } from './informe.js?v=__V__';
 import { montarFotos, htmlFotos, casillaInvitado, enviarAdjuntos, avisoEnvio } from './finalizar.js?v=__V__';
 
 const seguro = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\- .]+/g, '').replace(/\s+/g, ' ').trim();
@@ -21,6 +21,7 @@ export async function abrirInforme(op) {
       <div class="pant-sel">
         <label class="pant"><input type="checkbox" name="pdf" checked><span class="ico" style="--c:#dc2626">PDF</span><span>PDF del informe</span></label>
         <label class="pant"><input type="checkbox" name="pptx" checked><span class="ico" style="--c:#ea580c">PPT</span><span>PowerPoint</span></label>
+        <label class="pant"><input type="checkbox" name="html" checked><span class="ico" style="--c:#2563eb">&lt;/&gt;</span><span>Presentación HTML</span></label>
         <label class="pant"><input type="checkbox" name="canva"><span class="ico" style="--c:#7c3aed">C</span><span>Canva (importar)</span></label>
         <label class="pant"><input type="checkbox" name="video" ${video ? 'checked' : 'disabled'}><span class="ico" style="--c:#0891b2">▶</span><span>Video animado con música${video ? '' : ' (no disponible en este navegador)'}</span></label>
       </div>
@@ -38,7 +39,7 @@ export async function abrirInforme(op) {
       ${casillaInvitado('El informe se envía con enlaces públicos de solo lectura que se abren sin iniciar sesión (sin acceso a las carpetas de SharePoint); si la organización no los permite, se envía adjunto.')}
       <p class="muted small" style="margin-bottom:0">El video se graba en tiempo real (≈ ${prev.length * 6} segundos): mantenga esta pestaña visible mientras se genera.</p>`,
     onSubmit: async (f) => {
-      if (!f.pdf && !f.pptx && !f.canva && !f.video) throw new Error('Elija al menos un formato');
+      if (!f.pdf && !f.html && !f.pptx && !f.canva && !f.video) throw new Error('Elija al menos un formato');
       f.para = String(f.para || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
       if (f.para.length) { f.sp = true; try { await G.asegurarPermisoCorreo(); } catch { /* se intentará al enviar */ } }
       const lista = fotos.map((x) => ({ ...x, desc: String(f[`foto:${x.id}`] || '').trim() }));
@@ -51,7 +52,7 @@ export async function abrirInforme(op) {
 
 async function generar(d, op, base, f, fotos = []) {
   let envio = null;
-  const pasos = [f.pdf && 'pdf', (f.pptx || f.canva) && 'pptx', f.video && 'video'].filter(Boolean);
+  const pasos = [f.pdf && 'pdf', f.html && 'html', (f.pptx || f.canva) && 'pptx', f.video && 'video'].filter(Boolean);
   const prog = modal({ title: 'Generando el informe', body: `<div class="cargando" style="padding:20px 0"><i></i><span id="inf-paso">Preparando…</span>
     <div class="bar" style="width:min(420px,80vw)"><i id="inf-bar" style="width:0%;animation:none"></i></div></div>` });
   const paso = (t, frac) => { const e = prog.querySelector('#inf-paso'); if (e) e.textContent = t; const b = prog.querySelector('#inf-bar'); if (b && frac != null) b.style.width = `${Math.round(frac * 100)}%`; };
@@ -60,6 +61,7 @@ async function generar(d, op, base, f, fotos = []) {
     for (const [i, k] of pasos.entries()) {
       const fr = i / pasos.length;
       if (k === 'pdf') { paso('Generando PDF…', fr); res.push({ tipo: 'PDF', nombre: `${base}.pdf`, blob: await pdfInforme(d, fotos) }); }
+      if (k === 'html') { paso('Generando la presentación HTML…', fr); res.push({ tipo: 'HTML', nombre: `${base}.html`, blob: await htmlInforme(d, fotos) }); }
       if (k === 'pptx') { paso('Generando PowerPoint…', fr); res.push({ tipo: 'PowerPoint', nombre: `${base}.pptx`, blob: await pptxInforme(d, fotos) }); }
       if (k === 'video') {
         paso('Grabando el video (en tiempo real)…', fr);
@@ -74,6 +76,7 @@ async function generar(d, op, base, f, fotos = []) {
       for (const r of res) {
         try {
           await G.subirArchivo(`${carpeta}/${r.nombre}`, r.blob, r.blob.type); r.url = await G.enlaceVisor(`${carpeta}/${r.nombre}`);
+          try { r.descarga = await G.enlaceDescarga(`${carpeta}/${r.nombre}`); } catch { /* sin enlace de descarga */ }
           if (f.invitado && f.para?.length) { try { r.publico = await G.enlacePublico(`${carpeta}/${r.nombre}`); } catch (e) { r.sinPublico = e.message; } }
         } catch (e) { r.error = e.message; }
       }
@@ -106,13 +109,15 @@ async function enviarInforme(op, f, res) {
   const publicos = f.invitado ? guardados.filter((r) => r.publico) : [];
   const conEnlaces = f.invitado ? (guardados.length && publicos.length === res.length) : guardados.length === res.length;
   const boton = (href, txt, color) => `<a href="${esc(href)}" style="display:inline-block;background:${color};color:#fff;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:6px;margin:4px 6px 4px 0">${esc(txt)}</a>`;
-  const COLOR = { PDF: '#B91C1C', PowerPoint: '#C55A11', Video: '#1D7A4F' };
+  const COLOR = { PDF: '#B91C1C', HTML: '#2E75B6', PowerPoint: '#C55A11', Video: '#1D7A4F' };
   const cuerpo = (lista) => `<div style="font-family:Segoe UI,Arial,sans-serif;color:#17212f;max-width:640px">
     <div style="background:#1F4E79;color:#fff;padding:18px 22px;border-radius:8px 8px 0 0"><div style="font-size:13px;opacity:.85">${esc((op.empresa || '').trim())}</div>
     <div style="font-size:20px;font-weight:700;margin-top:4px">Informe de operación: ${esc(op.nave)} · Orden ${esc(op.orden)}</div></div>
     <div style="border:1px solid #d8dee8;border-top:0;padding:18px 22px;border-radius:0 0 8px 8px">
     ${f.mensaje ? `<p>${esc(f.mensaje).replace(/\n/g, '<br>')}</p>` : ''}
-    ${lista ? `<p style="margin:6px 0">${lista.map((r) => boton(f.invitado ? r.publico : r.url, r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`, COLOR[r.tipo] || '#2E75B6')).join('')}</p>` : ''}
+    ${lista ? `<p style="margin:6px 0">${lista.map((r) => boton(f.invitado ? r.publico : r.url, r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`, COLOR[r.tipo] || '#2E75B6')).join('')}</p>
+      <p style="margin:2px 0 8px;font-size:13px;color:#5e6b7c">Descargar: ${lista.map((r) => [f.invitado ? G.descargaPublica(r.publico) : r.descarga, r.tipo]).filter(([u]) => u)
+        .map(([u, t]) => `<a href="${esc(u)}" style="color:#1F4E79;font-weight:600">${esc(t)}</a>`).join(' · ')}</p>` : ''}
     <p style="font-size:12px;color:#5e6b7c">${f.invitado ? (lista ? 'Los archivos se abren sin iniciar sesión (enlace de solo lectura).' : 'Se adjuntan los archivos del informe: se abren sin iniciar sesión.') : 'Ingrese con su usuario corporativo de Microsoft 365.'}</p></div></div>`;
   try {
     if (conEnlaces) {
@@ -123,7 +128,7 @@ async function enviarInforme(op, f, res) {
         return { para, invitado: !!f.invitado, modo: null };
       } catch {
         // Sin envío automático (p. ej. en la app del teléfono): Outlook con destinatarios, asunto, mensaje y enlaces
-        const texto = `${f.mensaje ? `${f.mensaje}\n\n` : ''}${lista.map((r) => `${r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`}: ${f.invitado ? r.publico : r.url}`).join('\n')}${f.invitado ? '\n\n(Se abren sin iniciar sesión.)' : ''}`;
+        const texto = `${f.mensaje ? `${f.mensaje}\n\n` : ''}${lista.map((r) => `${r.tipo === 'Video' ? 'Video del informe' : `Informe ${r.tipo}`}: ${f.invitado ? r.publico : r.url}${(f.invitado ? G.descargaPublica(r.publico) : r.descarga) ? `\n   (descargar: ${f.invitado ? G.descargaPublica(r.publico) : r.descarga})` : ''}`).join('\n')}${f.invitado ? '\n\n(Se abren sin iniciar sesión.)' : ''}`;
         G.abrirCorreo(`mailto:${para.join(',')}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`);
         return { para, invitado: !!f.invitado, modo: 'outlook-enlaces' };
       }

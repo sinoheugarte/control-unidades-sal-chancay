@@ -220,10 +220,10 @@ export async function imagenesDiapositivas(slides, op) {
 }
 
 /* ===================== HTML autónomo ===================== */
-export function htmlPresentacion(op, imagenes) {
+export function htmlPresentacion(op, imagenes, titulo = 'Presentación') {
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(`Presentación · ${op.nave} · Orden ${op.orden}`)}</title>
+<title>${esc(`${titulo} · ${op.nave} · Orden ${op.orden}`)}</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0f1520;color:#e6ecf3;font-family:system-ui,"Segoe UI",Roboto,Arial,sans-serif}
 .app{display:flex;flex-direction:column;height:100%}.esc{flex:1;display:grid;place-items:center;padding:12px;min-height:0}
