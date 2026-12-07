@@ -274,20 +274,36 @@ export async function dejarDeCompartir(ruta, email) {
 /* ---------------- archivos binarios, enlaces y correo ---------------- */
 
 /** Sube un archivo (Blob) a la carpeta de la app. Usa sesión de carga para archivos grandes. */
-export async function subirArchivo(ruta, blob, tipo) {
+export async function subirArchivo(ruta, blob, tipo, alProgreso) {
   if (blob.size < 4 * 1024 * 1024) {
     const r = await g(`${await rutaItem(ruta)}:/content?@microsoft.graph.conflictBehavior=replace`, { method: 'PUT', headers: { 'Content-Type': tipo || blob.type || 'application/octet-stream' }, body: blob, raw: true });
     if (!r.ok) throw new Error(`No se pudo subir ${ruta} (${r.status})`);
     return r.json();
   }
   const ses = await g(`${await rutaItem(ruta)}:/createUploadSession`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) });
-  const PARTE = 320 * 1024 * 10; // múltiplo de 320 KiB
-  let res = null;
-  for (let ini = 0; ini < blob.size; ini += PARTE) {
+  // Partes de 1.6 MB (múltiplo de 320 KiB), cada una con límite de tiempo y hasta 4 reintentos: en el teléfono, con
+  // red móvil, una parte puede quedarse colgada; se reintenta desde donde SharePoint indique que falta.
+  const PARTE = 320 * 1024 * 5, LIMITE = 90000;
+  let res = null, ini = 0, fallos = 0;
+  const conLimite = async (url, op) => {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), LIMITE);
+    try { return await fetch(url, { ...op, signal: ctl.signal }); } finally { clearTimeout(t); }
+  };
+  while (ini < blob.size) {
     const fin = Math.min(blob.size, ini + PARTE);
-    const r = await fetch(ses.uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${ini}-${fin - 1}/${blob.size}` }, body: blob.slice(ini, fin) });
-    if (!r.ok && r.status !== 202) throw new Error(`Falló la carga de ${ruta} (${r.status})`);
-    if (r.status === 200 || r.status === 201) res = await r.json();
+    try {
+      const r = await conLimite(ses.uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${ini}-${fin - 1}/${blob.size}` }, body: blob.slice(ini, fin) });
+      if (r.status === 200 || r.status === 201) { res = await r.json(); ini = blob.size; }
+      else if (r.status === 202) { const j = await r.json().catch(() => ({})); const sig = Number(String(j.nextExpectedRanges?.[0] || '').split('-')[0]); ini = Number.isFinite(sig) && sig > ini ? sig : fin; }
+      else throw new Error(`respuesta ${r.status}`);
+      fallos = 0;
+      alProgreso?.(Math.min(1, ini / blob.size));
+    } catch (e) {
+      if (++fallos > 4) throw new Error(`No se pudo subir ${ruta.split('/').pop()}: ${e.name === 'AbortError' ? 'la conexión no respondió' : e.message}. Revise la señal o el Wi-Fi e intente de nuevo.`);
+      await new Promise((ok) => setTimeout(ok, 2000 * fallos));
+      // Pregunta a SharePoint qué parte falta (por si la anterior sí llegó)
+      try { const st = await (await conLimite(ses.uploadUrl, { method: 'GET' })).json(); const sig = Number(String(st.nextExpectedRanges?.[0] || '').split('-')[0]); if (Number.isFinite(sig)) ini = sig; } catch { /* se reintenta la misma parte */ }
+    }
   }
   return res;
 }

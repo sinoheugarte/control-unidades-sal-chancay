@@ -230,7 +230,7 @@ async function ejecutar(op, o, despues) {
       destinatarios: o.avisoCorreo ? [] : o.para, mensaje: o.mensaje, guardar: o.guardar, archivos, progreso: (t) => { det.textContent = t; } } });
     avance(1);
     dlg.close(); dlg.remove();
-    resultado(op, r, o, fallos);
+    resultado(op, r, o, [...fallos, ...(r.fallos_subida || []).map((f) => ({ nombre: `${f.nombre} (al subir a SharePoint)`, error: f.error }))]);
     despues?.();
   } catch (e) {
     dlg.close(); dlg.remove();

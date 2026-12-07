@@ -985,12 +985,18 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
   const para = [...new Set((b.destinatarios || []).map((x) => String(x).trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
   const prog = b.progreso || (() => {});
   const enlaces = {};
+  const fallosSubida = [];
   for (const a of b.archivos || []) {
-    prog(`Subiendo ${a.nombre} a SharePoint…`);
+    const mb = (a.blob.size / 1048576).toFixed(1);
+    prog(`Subiendo ${a.nombre} (${mb} MB) a SharePoint…`);
     const ruta2 = `${carpetaPresentacion(op)}/${a.nombre}`;
-    await G.subirArchivo(ruta2, a.blob);
-    enlaces[a.clave] = await G.enlaceVisor(ruta2); // sólo el archivo: el visor no muestra la carpeta
+    // Cada archivo por separado: si uno no sube, los demás sí y la operación igual se finaliza
+    try {
+      await G.subirArchivo(ruta2, a.blob, undefined, (p) => prog(`Subiendo ${a.nombre} (${mb} MB) a SharePoint… ${Math.round(p * 100)} %`));
+      enlaces[a.clave] = await G.enlaceVisor(ruta2); // sólo el archivo: el visor no muestra la carpeta
+    } catch (e) { fallosSubida.push({ nombre: a.nombre, error: e.message }); }
   }
+  if ((b.archivos || []).length && !Object.keys(enlaces).length) throw err(502, `No se pudo subir ningún archivo a SharePoint. ${fallosSubida.map((f) => f.error).join(' · ')}`);
   prog('Marcando la operación como FINALIZADA…');
   const urlApp = `${G.appUrl()}#/tablero?op=${op.id}`;
   await mutarOp(id, (D) => {
@@ -1012,7 +1018,7 @@ ruta('POST', '/operaciones/:id/finalizar', async ({ id }, b) => {
     await mutarOp(id, (D) => { D.operacion.ultimo_correo = { en: ahora(), por: yo.email, para, ok: correo.ok, error: correo.error }; });
   }
   const D = await datosOp(id);
-  return { enlaces: D.operacion.presentacion, correo, urlApp,
+  return { enlaces: D.operacion.presentacion, correo, urlApp, fallos_subida: fallosSubida,
     mailto: `mailto:${para.join(';')}?subject=${encodeURIComponent(`Operación finalizada: ${op.nave} · Orden ${op.orden}`)}&body=${encodeURIComponent(
       `Se informa que la operación ${op.nave} · Orden ${op.orden} ha sido finalizada.\n\n${tnTexto(D)}Ingresar a la aplicación: ${urlApp}\n${Object.entries(D.operacion.presentacion || {}).filter(([k]) => ['pptx', 'html', 'video'].includes(k)).map(([k, v]) => `${{ pptx: 'Presentación PowerPoint', html: 'Presentación HTML', video: 'Video' }[k]}: ${v}`).join('\n')}`)}` };
 });
