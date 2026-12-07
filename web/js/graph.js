@@ -311,7 +311,7 @@ export async function subirArchivo(ruta, blob, tipo, alProgreso) {
 /**
  * Enlace "sólo el archivo" para presentaciones e informes: abre un visor que no deja ver la carpeta de SharePoint
  * (ni al retroceder). PowerPoint/Word/Excel → visor de Office; video, PDF e imágenes → visor incrustado de SharePoint;
- * HTML → visor de reportes de la app (#/ver). Antes crea el enlace de organización para dar permiso de lectura.
+ * HTML → descarga directa (se abre en el navegador). Antes crea el enlace de organización para dar permiso de lectura.
  */
 export async function enlaceVisor(ruta) {
   const item = await g(`${await rutaItem(ruta)}?$select=id,name,webUrl,sharepointIds`);
@@ -321,8 +321,10 @@ export async function enlaceVisor(ruta) {
     compartido = l.link?.webUrl || compartido;
   } catch { /* sin permiso para crear enlaces: se usa la URL del archivo */ }
   const ext = String(item.name || ruta).split('.').pop().toLowerCase();
-  if (ext === 'html' || ext === 'htm') return `${appUrl()}#/ver?s=${tokenCompartido(compartido)}`;
   const site = item.sharepointIds?.siteUrl, uid = String(item.sharepointIds?.listItemUniqueId || '').replace(/[{}]/g, '');
+  // HTML: SharePoint no lo muestra en su visor; el enlace lo descarga y el navegador lo abre (sin pasar por la app
+  // ni mostrar la carpeta). Basta la cuenta de Microsoft 365 de la empresa.
+  if (ext === 'html' || ext === 'htm') return site && uid ? `${site}/_layouts/15/download.aspx?UniqueId=${uid}` : `${compartido}${compartido.includes('?') ? '&' : '?'}download=1`;
   if (site && uid) {
     if (['pptx', 'ppt', 'docx', 'doc', 'xlsx', 'xls'].includes(ext)) return `${site}/_layouts/15/Doc.aspx?sourcedoc=%7B${uid}%7D&action=embedview`;
     return `${site}/_layouts/15/embed.aspx?UniqueId=${uid}`;
