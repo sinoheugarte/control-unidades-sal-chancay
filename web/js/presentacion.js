@@ -53,12 +53,16 @@ export function construirDiapositivas(d, fotos = []) {
       { label: 'Programado', data: Array(n).fill(t.tn_programadas), borderColor: '#94a3b8', borderDash: [10, 8], pointRadius: 0, borderWidth: 3 }] },
     options: { scales: { y: { beginAtZero: true } } } });
   }
-  const jd = DS ? d.jornadas.despacho : d.jornadas.acopio, dias = [...new Set(jd.map((x) => x.fecha))];
+  // TN por día y jornada: despacho en planta (sólo Chancay) y acopio / recepción en el puerto (ambas sedes)
   const J = ['23:00 - 07:00', '07:00 - 16:00', '16:00 - 23:00'];
-  if (dias.length) {
-    graf.jornadas = graficoPNG({ type: 'bar', data: { labels: dias.map(fecha), datasets: J.map((j, i) => ({ label: j, backgroundColor: SERIE[i], data: dias.map((f) => jd.find((x) => x.fecha === f && x.jornada === j)?.tn || 0) })) },
+  const porJornada = (jd) => {
+    const dias = [...new Set(jd.map((x) => x.fecha))].sort();
+    if (!dias.length) return null;
+    return graficoPNG({ type: 'bar', data: { labels: dias.map(fecha), datasets: J.map((j, i) => ({ label: j, backgroundColor: SERIE[i], data: dias.map((f) => jd.find((x) => x.fecha === f && x.jornada === j)?.tn || 0) })) },
       options: { scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } } });
-  }
+  };
+  if (DS) graf.jornadas = porJornada(d.jornadas.despacho || []);
+  graf.recepcion = porJornada(d.jornadas.acopio || []);
   const tr = d.transportistas.filter((x) => x.viajes_realizados).sort((a, b) => b.tn_final - a.tn_final);
   if (tr.length) {
     graf.transportistas = graficoPNG({ type: 'bar', data: { labels: tr.map((x) => x.nombre_comercial), datasets: [{ label: `TN final ${P}`, data: tr.map((x) => x.tn_final), backgroundColor: SERIE[0], borderRadius: 6 }] },
@@ -77,7 +81,8 @@ export function construirDiapositivas(d, fotos = []) {
     ['TN embarcadas', n2(t.tn_embarque)], ['Draft SGS', n2(t.tn_draft_sgs)], ['Viajes', n0(t.viajes)],
     ['Unidades activas', n0(t.unidades_activas)], ['Prom. TN por unidad', n2(t.peso_prom_unidad)], ['Atención en puerto (prom.)', `${hm(t.tiempo_prom_min)} h`]].concat(DS ? [] : [['Reportes de acopio', n0(ra.length)]]) });
   if (graf.avance) S.push({ tipo: 'grafico', titulo: 'Avance acumulado por reporte', sub: DS ? 'TN despachadas vs. acopiadas frente a lo programado' : `TN acopiadas en ${SE.puerto} frente a lo programado`, img: graf.avance });
-  if (graf.jornadas) S.push({ tipo: 'grafico', titulo: DS ? 'Despacho por día y jornada' : 'Recepción por día y jornada', sub: DS ? `TN despachadas en planta ${O}` : `TN recibidas en ${SE.puerto}`, img: graf.jornadas });
+  if (graf.jornadas) S.push({ tipo: 'grafico', titulo: 'Despacho por día y jornada', sub: `TN despachadas en planta ${O}`, img: graf.jornadas });
+  if (graf.recepcion) S.push({ tipo: 'grafico', titulo: DS ? 'Acopio por día y jornada' : 'Recepción por día y jornada', sub: DS ? `TN recibidas (acopiadas) en ${SE.puerto}` : `TN recibidas en ${SE.puerto}`, img: graf.recepcion });
   if (tr.length) {
     S.push({ tipo: 'tabla', titulo: 'Participación de transportistas', img: graf.transportistas,
       ...(DS ? {
