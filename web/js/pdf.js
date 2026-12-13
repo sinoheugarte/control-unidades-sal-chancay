@@ -1,6 +1,6 @@
 // Exportación a PDF (jsPDF + AutoTable): detalle de viajes y reporte de servicio por transportista.
 import { sede } from './sede.js?v=__V__';
-import { colsDetalle, colsTransp, totalesCols, COLS_UNIDADES, colsResumenT, totalResumenT, procesoCortes, logoBase64 } from './excel.js?v=__V__';
+import { colsDetalle, colsTransp, totalesCols, colsUnidades, colsResumenT, totalResumenT, procesoCortes, logoBase64 } from './excel.js?v=__V__';
 
 const AZUL = [31, 78, 121];
 // Estilo común de las tablas de los PDF: filas alternadas y bordes finos
@@ -182,12 +182,16 @@ export async function pdfUnidades(op, t, unidades) {
   const doc = nuevoDoc('a4');
   const y = await encabezado(doc, op, `LISTA DE UNIDADES — ${op.nave} / ORDEN ${op.orden}`);
   doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text('EMPRESA DE TRANSPORTE:', 10, y);
-  doc.setFont('helvetica', 'normal'); doc.text(`${t.razon_social} · RUC ${t.ruc}`, 10 + doc.getTextWidth('EMPRESA DE TRANSPORTE: '), y);
+  const xEmp = 12 + doc.getTextWidth('EMPRESA DE TRANSPORTE:');
+  doc.setFont('helvetica', 'normal'); doc.text(t ? `${t.razon_social} · RUC ${t.ruc}` : 'TODAS LAS EMPRESAS', xEmp, y);
+  const cols = colsUnidades(t);
+  const n3l = (v) => (Number(v) || 0).toLocaleString('es-PE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
   doc.autoTable({
     startY: y + 4,
-    head: [COLS_UNIDADES.map((c) => c[0])],
-    body: unidades.map((u) => COLS_UNIDADES.map(([, k]) => u[k] ?? '')),
-    foot: [[`Total: ${unidades.length} unidades`, '', '', '', '', '', '', '']],
+    head: [cols.map((c) => c[0])],
+    body: unidades.map((u) => cols.map(([, k, , f]) => (f === 't' ? n3l(u[k]) : u[k] ?? ''))),
+    foot: [[`Total: ${unidades.length} unidades`, ...cols.slice(1).map(([, k, , f]) => (f === 'i' ? String(unidades.reduce((a, u) => a + (Number(u[k]) || 0), 0)) : f === 't' ? n3l(unidades.reduce((a, u) => a + (Number(u[k]) || 0), 0)) : ''))]],
+    columnStyles: Object.fromEntries(cols.map((c, i) => [i, c[3] ? { halign: 'right' } : {}])),
     styles: { fontSize: 8, cellPadding: 1.2, lineColor: [200, 200, 200], lineWidth: 0.1 },
     headStyles: { fillColor: AZUL, textColor: 255, fontStyle: 'bold', halign: 'center' },
     footStyles: { fillColor: [235, 240, 246], textColor: 0, fontStyle: 'bold' },

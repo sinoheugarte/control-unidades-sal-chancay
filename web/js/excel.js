@@ -876,7 +876,11 @@ export const COLS_UNIDADES = [
   ['AP. PATERNO', 'ap_paterno', 16], ['AP. MATERNO', 'ap_materno', 16], ['1ER NOMBRE', 'nombre1', 14], ['2DO NOMBRE', 'nombre2', 14],
   ['DNI', 'dni', 11], ['BREVETE', 'brevete', 12], ['TRACTO', 'tracto', 10], ['PLATAFORMA', 'plataforma', 11],
 ];
+/** Columnas de la LISTA: la de una empresa (portal) o la completa con TRANSPORTISTA, RUC, VIAJES y TN. */
+export const colsUnidades = (t) => (t ? COLS_UNIDADES
+  : [['TRANSPORTISTA', 'transportista_nombre', 16], ['RUC', 'transportista_ruc', 13], ...COLS_UNIDADES, ['VIAJES', 'viajes', 8, 'i'], ['TN', 'tn', 10, 't']]);
 export async function exportarUnidades(op, t, unidades) {
+  const COLS_UNIDADES = colsUnidades(t);
   const wb = new (XL().Workbook)();
   const ws = wb.addWorksheet('UNIDADES', { pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
   ws.getColumn(1).width = 2;
@@ -888,12 +892,15 @@ export async function exportarUnidades(op, t, unidades) {
   ws.getCell('D2').value = `LISTA DE UNIDADES — ${op.nave} / ORDEN ${op.orden}`;
   ws.getCell('D2').font = { bold: true, size: 11 };
   ws.getCell('B5').value = 'EMPRESA DE TRANSPORTE:'; ws.getCell('B5').font = { bold: true, size: 9 };
-  ws.getCell('D5').value = `${t.razon_social} · RUC ${t.ruc}`;
+  ws.getCell('D5').value = t ? `${t.razon_social} · RUC ${t.ruc}` : 'TODAS LAS EMPRESAS';
   ws.getRow(7).values = [null, ...COLS_UNIDADES.map((c) => c[0])];
   cabecera(ws.getRow(7));
   for (const u of unidades) {
-    const row = ws.addRow([null, ...COLS_UNIDADES.map(([, k]) => u[k] ?? '')]);
-    for (let c = 2; c <= COLS_UNIDADES.length + 1; c++) { row.getCell(c).border = borde; row.getCell(c).font = { size: 9 }; }
+    const row = ws.addRow([null, ...COLS_UNIDADES.map(([, k, , f]) => (f === 't' ? rd(Number(u[k]) || 0) : u[k] ?? ''))]);
+    for (let c = 2; c <= COLS_UNIDADES.length + 1; c++) {
+      row.getCell(c).border = borde; row.getCell(c).font = { size: 9 };
+      if (COLS_UNIDADES[c - 2][3] === 't') row.getCell(c).numFmt = '#,##0.000';
+    }
   }
   autoFiltro(ws, 7, 2, COLS_UNIDADES.length + 1, 7 + unidades.length);
   ws.addRow([null, `Total: ${unidades.length} unidades`]).font = { bold: true, size: 9 };

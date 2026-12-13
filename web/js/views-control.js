@@ -516,12 +516,12 @@ export async function vUnidades(view, ctx) {
   <div class="card"><div class="card-h">
       <div class="btns"><input id="q" type="search" placeholder="Buscar placa, DNI o conductor…" value="${esc(qU)}" style="width:260px" aria-label="Buscar">
       <span class="muted">${us.length} unidades en lista · ${tab.totales.unidades_activas} activas</span></div>
-      ${edit ? '<div class="btns"><button class="btn" id="b-copiar">Copiar lista de otra operación</button><button class="btn" id="b-imp-lista">Importar lista (uno o varios archivos)</button><button class="btn primary" id="b-new">+ Nueva unidad</button></div>' : ''}</div><div id="tbl"></div></div>`;
+      <div class="btns"><button class="btn" id="b-u-xls">Excel</button><button class="btn" id="b-u-pdf">PDF</button>${edit ? '<button class="btn" id="b-copiar">Copiar lista de otra operación</button><button class="btn" id="b-imp-lista">Importar lista (uno o varios archivos)</button><button class="btn primary" id="b-new">+ Nueva unidad</button>' : ''}</div></div><div id="tbl"></div></div>`;
   const pintar = () => {
     const q = qU.toUpperCase();
-    const fil = us.filter((u) => !q || [u.tracto, u.plataforma, u.dni, u.ap_paterno, u.ap_materno, u.nombre1].some((x) => String(x || '').toUpperCase().includes(q)));
+    const fil = us.filter((u) => !q || [u.tracto, u.plataforma, u.dni, u.ap_paterno, u.ap_materno, u.nombre1, u.transportista_ruc, u.transportista_nombre].some((x) => String(x || '').toUpperCase().includes(q)));
     $('#tbl').innerHTML = tabla([
-      { t: 'Transportista', k: 'transportista_nombre' },
+      { t: 'Transportista', k: 'transportista_nombre' }, { t: 'RUC', k: 'transportista_ruc' },
       { t: 'Conductor', f: (u) => esc([u.ap_paterno, u.ap_materno, u.nombre1, u.nombre2].filter(Boolean).join(' ')) },
       { t: 'DNI', k: 'dni' }, { t: 'Brevete', k: 'brevete' }, { t: 'Tracto', f: (u) => `<strong>${esc(u.tracto)}</strong>` }, { t: 'Plataforma', k: 'plataforma' },
       { t: 'Viajes', f: (u) => num(viajesPor.get(u.tracto)?.viajes || 0, 0), n: 1 }, { t: 'TN', f: (u) => num(viajesPor.get(u.tracto)?.tn || 0), n: 1 },
@@ -536,6 +536,8 @@ export async function vUnidades(view, ctx) {
     ] }, options: { indexAxis: 'y', plugins: { legend: { position: 'bottom' } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false } } } } }); }
   $('#q').addEventListener('input', (e) => { qU = e.target.value; pintar(); });
   $('#b-new')?.addEventListener('click', () => unidadModal(null, transp, ctx.rerender));
+  $('#b-u-xls').addEventListener('click', () => descargar(`/api/operaciones/${state.opId}/exportar/unidades-xlsx`));
+  $('#b-u-pdf').addEventListener('click', () => descargar(`/api/operaciones/${state.opId}/exportar/unidades-pdf`));
   $('#b-copiar')?.addEventListener('click', () => {
     const otras = state.ops.filter((o) => o.id !== state.opId);
     if (!otras.length) { toast('No hay otras operaciones de las que copiar', true); return; }

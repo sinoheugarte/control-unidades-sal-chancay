@@ -208,7 +208,7 @@ const participantes = (D, I) => D.op_transportistas.map((p) => {
   const t = I.transportistas.find((x) => x.id === p.transportista_id) || {};
   return { ...p, tn_prom_unidad: tnPromDe(p, D.operacion), tn_prom_manual: !!p.tn_prom_manual, operacion_id: D.operacion.id, ruc: t.ruc, razon_social: t.razon_social, nombre_comercial: t.nombre_comercial, contacto: t.contacto, telefono: t.telefono, emails: t.emails };
 }); // mismo orden que la hoja TRANSPORTISTAS del Excel (orden de registro)
-const unidadesDe = (D, I) => D.unidades.map((u) => ({ ...u, transportista_nombre: nombreT(I.transportistas, u.transportista_id) }))
+const unidadesDe = (D, I) => D.unidades.map((u) => ({ ...u, transportista_nombre: nombreT(I.transportistas, u.transportista_id), transportista_ruc: I.transportistas.find((t) => t.id === u.transportista_id)?.ruc || '' }))
   .sort((a, b) => String(a.transportista_nombre).localeCompare(String(b.transportista_nombre)) || String(a.ap_paterno).localeCompare(String(b.ap_paterno)));
 
 /** Mantiene el resumen de la operación en el índice. */
@@ -419,6 +419,21 @@ ruta('GET', '/operaciones/:id/tablero', async ({ id }) => {
     reportes_despacho: C.tablaReportes(viajes, op, D.reportes, 'despacho'), reportes_acopio: C.tablaReportes(viajes, op, D.reportes, 'acopio'),
     embarque, unidades_en_lista: unidades.length, ultimos: viajes.slice(-8).reverse(), resumen: calcularResumen(D, I),
   };
+});
+
+/** LISTA completa de la operación (todas las empresas) con viajes y TN por tracto. */
+async function listaCompleta(id) {
+  const { D, I, op, viajes } = await cargar(id);
+  const por = new Map(C.resumenUnidades(viajes).unidades.map((u) => [u.placa, u]));
+  return { op, unidades: unidadesDe(D, I).map((u) => ({ ...u, viajes: por.get(u.tracto)?.viajes || 0, tn: por.get(u.tracto)?.tn || 0 })) };
+}
+ruta('GET', '/operaciones/:id/exportar/unidades-xlsx', async ({ id }) => {
+  const { op, unidades } = await listaCompleta(id);
+  return { blob: await X.exportarUnidades(op, null, unidades), nombre: `${nombreReporte(op)} - LISTA DE UNIDADES.xlsx` };
+});
+ruta('GET', '/operaciones/:id/exportar/unidades-pdf', async ({ id }) => {
+  const { op, unidades } = await listaCompleta(id);
+  return { blob: await P.pdfUnidades(op, null, unidades), nombre: `${nombreReporte(op)} - LISTA DE UNIDADES.pdf` };
 });
 
 ruta('GET', '/operaciones/:id/viajes', async ({ id }) => (await cargar(id)).viajes);
