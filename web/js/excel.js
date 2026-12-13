@@ -49,14 +49,31 @@ export async function cargarLibro(file) {
   return wb;
 }
 
+/**
+ * Cabeceras: se reconocen también con notas entre paréntesis ("Placa (1)" = PLACA) y en dos filas (celdas combinadas,
+ * p. ej. "Ruc Empresa de Transporte" que ocupa las filas 8 y 9, o un título "Datos del Chofer" sobre las columnas).
+ */
 function rowsByHeader(ws, required, maxScan = 15) {
+  const agregar = (map, cell, col) => {
+    const v = val(cell); if (v === null || v === undefined || v === '') return;
+    for (const h of [normH(v), normH(String(v).replace(/\([^)]*\)/g, ' '))]) if (h && !(h in map)) map[h] = col;
+  };
   for (let r = 1; r <= Math.min(maxScan, ws.rowCount); r++) {
     const map = {};
-    ws.getRow(r).eachCell({ includeEmpty: false }, (cell, col) => { const h = normH(val(cell)); if (h && !(h in map)) map[h] = col; });
+    ws.getRow(r).eachCell({ includeEmpty: false }, (cell, col) => agregar(map, cell, col));
+    // Cabecera en dos filas: completa con la fila de arriba las columnas que en esta fila quedaron vacías
+    if (r > 1) {
+      const usadas = new Set(Object.values(map));
+      ws.getRow(r - 1).eachCell({ includeEmpty: false }, (cell, col) => { if (!usadas.has(col)) agregar(map, cell, col); });
+    }
     if (required.every((alts) => alts.some((a) => normH(a) in map))) {
       const out = [];
+      const cabecera = new Set(Object.keys(map));
       for (let i = r + 1; i <= ws.rowCount; i++) {
         const rw = ws.getRow(i);
+        // Continuación de una cabecera combinada (la fila repite los títulos de las columnas): no es un dato
+        const vals = []; rw.eachCell({ includeEmpty: false }, (cell) => { const v = val(cell); if (v !== null && v !== undefined && v !== '') vals.push(normH(v)); });
+        if (vals.length && vals.every((h) => cabecera.has(h))) continue;
         out.push({ _row: i, get: (...alts) => { for (const a of alts) { const c = map[normH(a)]; if (c) return val(rw.getCell(c)); } return null; } });
       }
       return out;
@@ -377,16 +394,16 @@ export function importarTickets(D, wb) {
 const AL = {
   tracto: ['TRACTO', 'PLACA TRACTO', 'PLACA DEL TRACTO', 'PLACA TRACTO CAMION', 'PLACA', 'PLACA VEHICULO', 'VEHICULO', 'UNIDAD', 'PLACA UNIDAD', 'CAMION', 'PLACA CAMION'],
   plataforma: ['PLATAFORMA', 'PLACA PLATAFORMA', 'CARRETA', 'PLACA CARRETA', 'SEMIREMOLQUE', 'SEMI REMOLQUE', 'PLACA SEMIREMOLQUE', 'REMOLQUE', 'PLACA REMOLQUE', 'TOLVA', 'PLACA TOLVA', 'ACOPLADO'],
-  ruc: ['RUC', 'RUC TRANSPORTISTA', 'RUC EMPRESA', 'N RUC', 'NRO RUC'],
+  ruc: ['RUC', 'RUC TRANSPORTISTA', 'RUC EMPRESA', 'N RUC', 'NRO RUC', 'RUC EMPRESA DE TRANSPORTE', 'RUC DE LA EMPRESA', 'RUC EMPRESA TRANSPORTE', 'RUC DEL TRANSPORTISTA'],
   empresa: ['TRANSPORTISTA', 'EMPRESA', 'RAZON SOCIAL', 'EMPRESA DE TRANSPORTE', 'EMPRESA TRANSPORTE', 'EMPRESA TRANSPORTISTA', 'NOMBRE COMERCIAL', 'TRANSPORTE'],
-  paterno: ['AP. PATERNO', 'APELLIDO PATERNO', 'AP PATERNO', 'PATERNO'],
-  materno: ['AP. MATERNO', 'APELLIDO MATERNO', 'AP MATERNO', 'MATERNO'],
-  nombre1: ['1ER NOMBRE', 'PRIMER NOMBRE', 'NOMBRES', 'NOMBRE'],
-  nombre2: ['2DO NOMBRE', 'SEGUNDO NOMBRE'],
+  paterno: ['AP. PATERNO', 'APELLIDO PATERNO', 'AP PATERNO', 'PATERNO', 'APE. PATERNO', 'APE PATERNO', 'APELL. PATERNO', 'A. PATERNO'],
+  materno: ['AP. MATERNO', 'APELLIDO MATERNO', 'AP MATERNO', 'MATERNO', 'APE. MATERNO', 'APE MATERNO', 'APELL. MATERNO', 'A. MATERNO'],
+  nombre1: ['1ER NOMBRE', 'PRIMER NOMBRE', 'NOMBRES', 'NOMBRE', 'PRI. NOMBRE', 'PRI NOMBRE', '1ER. NOMBRE', '1 NOMBRE'],
+  nombre2: ['2DO NOMBRE', 'SEGUNDO NOMBRE', 'SEG. NOMBRE', 'SEG NOMBRE', '2DO. NOMBRE', '2 NOMBRE'],
   apellidos: ['APELLIDOS'],
   completo: ['APELLIDOS Y NOMBRES', 'NOMBRES Y APELLIDOS', 'CONDUCTOR', 'NOMBRE DEL CONDUCTOR', 'NOMBRE COMPLETO', 'NOMBRE CONDUCTOR', 'NOMBRE DEL CHOFER', 'APELLIDOS Y NOMBRES DEL CONDUCTOR'],
   dni: ['DNI', 'N DNI', 'NRO DNI', 'DNI CONDUCTOR', 'DOCUMENTO', 'NRO DOCUMENTO', 'DOC IDENTIDAD', 'DOCUMENTO DE IDENTIDAD'],
-  brevete: ['BREVETE', 'LICENCIA', 'N LICENCIA', 'NRO LICENCIA', 'LICENCIA DE CONDUCIR', 'N BREVETE'],
+  brevete: ['BREVETE', 'LICENCIA', 'N LICENCIA', 'NRO LICENCIA', 'LICENCIA DE CONDUCIR', 'N BREVETE', 'NRO BREVETE', 'N° BREVETE', 'N° LICENCIA'],
 };
 const palabras = (v) => String(v ?? '').toUpperCase().replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
 /** "PEREZ GOMEZ, JUAN CARLOS" | "PEREZ GOMEZ JUAN CARLOS" -> partes del nombre. */
