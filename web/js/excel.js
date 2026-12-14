@@ -43,9 +43,50 @@ export async function cargarLibro(file) {
   if (/\.csv$/i.test(file.name)) {
     const ws = wb.addWorksheet('CSV');
     parseCSV((await file.text()).replace(/^﻿/, '')).forEach((r) => ws.addRow(r.map((x) => (x === '' ? null : x))));
-  } else {
-    await wb.xlsx.load(await file.arrayBuffer());
+    return wb;
   }
+  const buf = await file.arrayBuffer();
+  const cab = new Uint8Array(buf.slice(0, 4));
+  // Excel 97-2003 (.xls, firma D0 CF 11 E0): ExcelJS sólo lee .xlsx, así que se lee con SheetJS y se pasa a ExcelJS
+  if (cab[0] === 0xd0 && cab[1] === 0xcf && cab[2] === 0x11 && cab[3] === 0xe0) return xlsAntiguo(buf);
+  if (!(cab[0] === 0x50 && cab[1] === 0x4b)) throw new Error(`"${file.name}" no es un libro de Excel válido. Ábralo en Excel y guárdelo como "Libro de Excel (.xlsx)".`);
+  await wb.xlsx.load(buf);
+  return wb;
+}
+
+/** Libros .xls (Excel 97-2003): SheetJS 0.18.5 (Apache-2.0, vendor/xlsx.full.min.js). Se carga sólo cuando hace falta
+ *  y todo se procesa en el equipo. Se copian valores, combinaciones de celdas y hojas ocultas a un libro de ExcelJS. */
+let sheetjs = null;
+const cargarSheetJS = () => (sheetjs ||= new Promise((ok, mal) => {
+  if (window.XLSX?.read) return ok(window.XLSX);
+  const s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js';
+  s.onload = () => (window.XLSX?.read ? ok(window.XLSX) : mal(new Error('lector de .xls no disponible')));
+  s.onerror = () => { sheetjs = null; mal(new Error('no se pudo cargar el lector de archivos .xls')); };
+  document.head.appendChild(s);
+}));
+async function xlsAntiguo(buf) {
+  const XLSX = await cargarSheetJS();
+  const src = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
+  const wb = new (XL().Workbook)();
+  src.SheetNames.forEach((nombre, i) => {
+    const hs = src.Sheets[nombre];
+    const oculta = (src.Workbook?.Sheets || [])[i]?.Hidden;
+    const ws = wb.addWorksheet(nombre.slice(0, 31) || `Hoja${i + 1}`, oculta ? { state: 'hidden' } : {});
+    if (!hs || !hs['!ref']) return;
+    const rg = XLSX.utils.decode_range(hs['!ref']);
+    for (let r = rg.s.r; r <= rg.e.r; r++) {
+      for (let c = rg.s.c; c <= rg.e.c; c++) {
+        const cel = hs[XLSX.utils.encode_cell({ r, c })];
+        if (!cel || cel.v === undefined || cel.v === null || cel.v === '') continue;
+        let v = cel.v;
+        // SheetJS entrega fechas en hora local; ExcelJS las maneja como UTC
+        if (v instanceof Date) v = new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds()));
+        else if (cel.t === 'e') continue;
+        ws.getCell(r + 1, c + 1).value = v;
+      }
+    }
+    for (const m of hs['!merges'] || []) { try { ws.mergeCells(m.s.r + 1, m.s.c + 1, m.e.r + 1, m.e.c + 1); } catch { /* combinación solapada: se ignora */ } }
+  });
   return wb;
 }
 
@@ -237,10 +278,51 @@ export function transportistasEnParacas(wb) {
   for (const r of found.rows) { const n = str(r.get(...COL_P.transporte)); if (n && !/^\d+$/.test(n)) nombres.set(normH(n), n.toUpperCase().replace(/\s+/g, ' ').trim()); }
   return [...nombres.values()];
 }
+/**
+ * Formato "tarja" del puerto (p. ej. KARVUNA IV.xls): la columna DIA sólo marca el inicio de cada día ("DIC.13") y de
+ * cada jornada ("16/23HRS"), y las horas de Ingreso/Salida vienen como número h.mm (19.13 = 19:13). Se reconstruye la
+ * fecha y hora de cada fila: el día sigue al último "MES.DD" y pasa al siguiente al cruzar la medianoche.
+ * Devuelve Map(fila → { ingreso, salida }) o null si la hoja no tiene ese formato.
+ */
+const MESES_ABR = { ENE: 0, FEB: 1, MAR: 2, ABR: 3, MAY: 4, JUN: 5, JUL: 6, AGO: 7, SET: 8, SEP: 8, OCT: 9, NOV: 10, DIC: 11 };
+const RX_DIA_TARJA = /^\s*(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SET|SEP|OCT|NOV|DIC)[A-Z]*\s*[.\-/ ]?\s*(\d{1,2})\s*$/i;
+function tarjaParacas(found) {
+  const filas = found.rows;
+  if (!filas.some((r) => RX_DIA_TARJA.test(String(r.get(...COL_P.dia) ?? '')))) return null;
+  // Año: de la cabecera ("FECHA : DICIEMBRE 2026") o, si no está, el actual
+  let anio = null;
+  found.ws.eachRow({ includeEmpty: false }, (row, n) => { if (anio || n > 12) return; row.eachCell((c) => { const m = String(val(c) ?? '').match(/\b(20\d\d)\b/); if (m && !anio) anio = Number(m[1]); }); });
+  anio ||= new Date().getFullYear();
+  const hm = (v) => {
+    if (v instanceof Date) return v.getUTCHours() * 60 + v.getUTCMinutes();
+    const n = typeof v === 'number' ? v : Number(String(v ?? '').trim().replace(':', '.'));
+    if (v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 || n >= 24) return null;
+    const h = Math.floor(n + 1e-9), m = Math.round((n - h) * 100);
+    return m > 59 ? null : h * 60 + m;
+  };
+  const fmt = (base, min) => { const d = new Date(base + min * 60000); return d.toISOString().slice(0, 19).replace('T', ' '); };
+  const out = new Map();
+  let base = null, mesAnt = null, prev = null;
+  for (const r of filas) {
+    const m = String(r.get(...COL_P.dia) ?? '').match(RX_DIA_TARJA);
+    const ing = hm(r.get(...COL_P.ingreso)), sal = hm(r.get(...COL_P.salida));
+    if (m) {
+      const mes = MESES_ABR[m[1].toUpperCase()];
+      if (mesAnt !== null && mes < mesAnt) anio++;
+      mesAnt = mes; base = Date.UTC(anio, mes, Number(m[2])); prev = null;
+    } else if (base !== null && ing !== null && prev !== null && ing < prev - 360) base += 86400000;
+    if (base === null || ing === null) continue;
+    prev = ing;
+    out.set(r._row, { ingreso: fmt(base, ing), salida: sal === null ? null : fmt(base, sal < ing ? sal + 1440 : sal) });
+  }
+  return out;
+}
+
 export function importarParacas(D, T, wb, usuario) {
   const found = hojaParacas(wb);
   if (!found) throw new Error('No se encontró la tabla del REPORTE PARACAS: debe tener las columnas "PLACA" y "TICKET PUERTO PARACAS".');
   const res = { filas: 0, insertados: 0, actualizados: 0, sin_cambios: 0, sin_transportista: [], omitidos: 0, errores: [] };
+  const tarja = tarjaParacas(found);
   const porGuia = new Map(D.viajes.filter((v) => v.guia).map((v) => [v.guia, v]));
   const porTicket = new Map(D.viajes.filter((v) => v.ticket && v.ticket !== '-').map((v) => [v.ticket, v]));
   for (const r of found.rows) {
@@ -253,9 +335,11 @@ export function importarParacas(D, T, wb, usuario) {
     if (!placa) { res.omitidos++; res.errores.push(`Fila ${r._row}: falta la placa`); continue; }
     if (!ticket && !guia) { res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): falta la guía y el ticket`); continue; }
     const peso = toTn(r.get(...COL_P.peso));
-    const ingreso = C.normDT(r.get(...COL_P.ingreso)), salida = C.normDT(r.get(...COL_P.salida));
+    const t = tarja && tarja.get(r._row);
+    if (tarja && !t) { res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): sin hora de ingreso`); continue; }
+    const ingreso = t ? t.ingreso : C.normDT(r.get(...COL_P.ingreso)), salida = t ? t.salida : C.normDT(r.get(...COL_P.salida));
     const turno = C.turnoDe(salida || ingreso);
-    const fecha = C.normDate(r.get(...COL_P.dia)) || turno.fecha, jornada = str(r.get(...COL_P.jornada)) || turno.jornada;
+    const fecha = (!tarja && C.normDate(r.get(...COL_P.dia))) || turno.fecha, jornada = (!tarja && str(r.get(...COL_P.jornada))) || turno.jornada;
     const devuelto = /DEVUEL|RECHAZ/i.test(String(r.get(...COL_P.tipo) ?? ''));
     const nombreT = str(r.get(...COL_P.transporte));
     const datos = { placa, guia: guia || null, ticket: devuelto ? '-' : ticket, peso_destino: peso, ingreso_en: ingreso, salida_en: salida,
