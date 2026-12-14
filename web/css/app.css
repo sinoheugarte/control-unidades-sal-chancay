@@ -34,7 +34,7 @@
   --radius-sm: 10px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
-  --c1: #2563eb; --c2: #f97316; --c3: #10b981; --c4: #8b5cf6; --c5: #ef4444; --c6: #06b6d4; --c7: #eab308; --c8: #ec4899;
+  --c1: #2563eb; --c2: #f97316; --c3: #10b981; --c4: #8b5cf6; --c5: var(--bad); --c6: #06b6d4; --c7: #eab308; --c8: #ec4899;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -230,6 +230,9 @@ th {
 tbody tr { transition: background-color .12s ease; }
 tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 tbody tr:hover td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+/* Participación: empresas que no participan, en rojo */
+tbody tr.fila-no-part td, tbody tr.fila-no-part:nth-child(even) td { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: color-mix(in srgb, var(--bad) 55%, var(--text)); }
+tbody tr.fila-no-part:hover td { background: color-mix(in srgb, var(--bad) 24%, var(--surface)); }
 tfoot td { font-weight: 800; background: var(--surface-3); position: sticky; bottom: 0; z-index: 1; border-bottom: 0; }
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 750; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }

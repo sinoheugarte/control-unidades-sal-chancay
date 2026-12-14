@@ -356,6 +356,8 @@ export async function vTransportistas(view, ctx) {
       { t: '', f: (x) => (edit ? `<button class="btn sm" data-part="${x.transportista_id}">Editar</button>` : '') },
     ], res, {
       empty: 'Ningún transportista asignado a la operación',
+      // Las empresas que no participan (sin viajes) se resaltan en rojo
+      rowAttr: (x) => (/NO\s*PARTICIP/i.test(x.observacion || x.observacion_calc || '') ? 'class="fila-no-part" title="No participó en la operación"' : ''),
       foot: ['Total', `${res.length}`, num(tot('unidades_solicitadas'), 0), num(tot('unidades_en_lista'), 0), '', num(tot('viajes_aprox'), 0), num(tot('tn_aprox')),
         num(tot('unidades_activas'), 0), num(tot('viajes_realizados'), 0), num(tot('tn_final'))],
     })}</div>
@@ -371,6 +373,8 @@ export async function vTransportistas(view, ctx) {
       ...(edit ? [{ t: '', f: (x) => `<button class="btn sm" data-part="${x.transportista_id}">Editar</button>` }] : []),
     ], res, {
       empty: 'Ningún transportista asignado a la operación',
+      // Las empresas que no participan (sin viajes) se resaltan en rojo
+      rowAttr: (x) => (/NO\s*PARTICIP/i.test(x.observacion || x.observacion_calc || '') ? 'class="fila-no-part" title="No participó en la operación"' : ''),
       foot: ['Total', ...NOMBRES_VUELTA.map((_, i) => (res.some((x) => x.vueltas[i].tn !== null) ? num(res.reduce((s, x) => s + (x.vueltas[i].tn || 0), 0)) : '')), num(tot('tn_aprox'))],
     })}</div>` : sinOperacion()}
   <div class="card"><div class="card-h"><h2>Maestro de transportistas</h2>${edit ? '<div class="btns"><button class="btn" id="b-hab">Registrar transportistas habituales</button><button class="btn primary" id="b-new">+ Registrar transportista</button></div>' : ''}</div>
