@@ -205,6 +205,7 @@ export async function vViajes(view, ctx) {
       <div class="btns">
         <button class="btn" id="b-exp">Excel</button>
         <button class="btn" id="b-pdf">PDF</button>
+        ${puedeEscribir() && viajes.length ? '<button class="btn danger" id="b-vaciar" title="Borrar todos los viajes y los reportes de despacho/acopio para volver a importar">Borrar todos los viajes</button>' : ''}
         ${puedeEscribir() ? '<button class="btn primary" id="b-new">+ Nuevo viaje</button>' : ''}
       </div>
     </div>
@@ -263,6 +264,22 @@ export async function vViajes(view, ctx) {
   $('#b-exp').onclick = () => descargar(`/api/operaciones/${state.opId}/exportar/detalle`);
   $('#b-pdf').onclick = () => descargar(`/api/operaciones/${state.opId}/exportar/detalle-pdf`);
   $('#b-new')?.addEventListener('click', () => viajeModal(null, transp, ctx.rerender));
+  $('#b-vaciar')?.addEventListener('click', () => {
+    modal({
+      title: 'Borrar todos los viajes de la operación',
+      submitText: 'Borrar viajes y reportes',
+      body: `<div class="alert err" style="margin-top:0">Se eliminarán los <b>${viajes.length} viajes</b> cargados en esta operación y sus <b>reportes de ${D ? 'despacho y acopio' : 'acopio'}</b>.
+        No se puede deshacer.</div>
+        <p class="muted">Se conservan la lista de unidades, los transportistas, la planificación y los reportes de embarque. Después puede volver a importar el archivo correcto.</p>
+        <div class="form"><label class="full">Escriba <b>BORRAR</b> para confirmar<input name="confirmacion" autocomplete="off" required></label></div>`,
+      onSubmit: async (d) => {
+        if (String(d.confirmacion || '').trim().toUpperCase() !== 'BORRAR') throw new Error('Escriba BORRAR para confirmar');
+        const r = await api(`/operaciones/${state.opId}/vaciar-viajes`, { method: 'POST', body: { confirmacion: 'BORRAR' } });
+        toast(`Se borraron ${r.viajes} viajes y ${r.reportes} reporte(s). Ya puede volver a importar.`);
+        ctx.rerender();
+      },
+    });
+  });
   $('#tbl').addEventListener('click', (e) => {
     const id = e.target.closest('[data-edit]')?.dataset.edit;
     if (id) viajeModal(viajes.find((v) => v.id === Number(id)), transp, ctx.rerender);

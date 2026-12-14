@@ -466,6 +466,20 @@ ruta('PUT', '/viajes/:vid', async ({ vid }, b) => {
   });
   return (await cargar(opActualId)).viajes.find((x) => x.id === Number(vid));
 });
+/** Borra TODOS los viajes cargados de la operación (y los tickets sin cruzar) con sus reportes de despacho y acopio,
+ *  para volver a importar cuando la carga estuvo mal. Los reportes de embarque, la lista y la planificación se conservan. */
+ruta('POST', '/operaciones/:id/vaciar-viajes', async ({ id }, b) => {
+  ESCRIBE();
+  if (S(b?.confirmacion)?.toUpperCase() !== 'BORRAR') throw err(400, 'Escriba BORRAR para confirmar');
+  let res = null;
+  await mutarOp(id, (D) => {
+    res = { viajes: D.viajes.length, reportes: D.reportes.filter((r) => r.tipo !== 'embarque').length };
+    D.viajes = []; D.tickets = [];
+    D.reportes = D.reportes.filter((r) => r.tipo === 'embarque');
+    historial(D, 'vaciar_viajes', res);
+  });
+  return res;
+});
 ruta('DELETE', '/viajes/:vid', async ({ vid }) => {
   ESCRIBE();
   await mutarOp(opActualId, (D) => {
