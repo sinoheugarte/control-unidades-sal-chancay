@@ -17,16 +17,22 @@ export async function vTablero(view) {
   const kpi = (l, v, s = '', barra) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}
     ${barra !== undefined ? `<div class="bar ${barra >= 1 ? 'ok' : ''}"><i style="width:${Math.min(100, barra * 100)}%"></i></div>` : ''}</div>`;
   // Viajes de cada avance: realizados (despacho) o descargados (acopio) y restantes frente a los viajes estimados
-  const tnUnidad = d.preacopio?.tn_x_unidad || 36;
+  // TN por unidad: la de Planificación hasta que haya un reporte cerrado; desde ahí, el promedio acumulado del último
+  // reporte (TN total ÷ viajes total), que se actualiza con cada reporte, igual que los "VIAJES EST. REST." del reporte.
+  const tnPlan = d.preacopio?.tn_x_unidad || 36;
+  const promRep = (lista) => { const r = (lista || []).filter((x) => x.tn_total !== null && x.viajes_total > 0).at(-1); return r ? { tn: r.tn_total / r.viajes_total, n: r.numero } : null; };
+  const pRepD = promRep(d.reportes_despacho), pRepA = promRep(d.reportes_acopio);
+  const tnUnidadD = pRepD?.tn || tnPlan, tnUnidadA = (D ? pRepD?.tn : pRepA?.tn) || tnPlan;
+  const notaUnidad = (p) => (p ? `a ${num(p.tn)} TN por unidad (prom. al ${p.n}° reporte)` : `a ${num(tnPlan)} TN por unidad (planificación)`);
   // Avance: no se muestra 100.0 % hasta completar (99.97 % se ve como 99.9 %) y lo restante nunca como 0.0 % si falta algo
   const pctAv = (x) => pct(x >= 1 ? 1 : Math.floor(Math.max(0, x) * 1000) / 1000);
   const pctResta = (x) => pct(x >= 1 ? 0 : Math.ceil((1 - Math.max(0, x)) * 1000) / 1000);
   const viajesHechos = (k) => (k === 'despacho' ? t.viajes : t.viajes_descargados) || 0;
   // Despacho: TN que faltan despachar ÷ TN por unidad. Acopio: los viajes en tránsito (ya despachados y aún sin
   // descargar) más los que faltan despachar, porque cada uno de ellos también debe llegar al puerto.
-  const restDespacho = t.tn_rest_despacho > 0.0005 ? Math.ceil(t.tn_rest_despacho / tnUnidad - 1e-9) : 0;
+  const restDespacho = t.tn_rest_despacho > 0.0005 ? Math.ceil(t.tn_rest_despacho / tnUnidadD - 1e-9) : 0;
   const viajesResta = (k) => (k === 'despacho' ? restDespacho : D ? restDespacho + (t.viajes_pendientes || 0)
-    : t.tn_rest_acopio > 0.0005 ? Math.ceil(t.tn_rest_acopio / tnUnidad - 1e-9) : 0);
+    : t.tn_rest_acopio > 0.0005 ? Math.ceil(t.tn_rest_acopio / tnUnidadA - 1e-9) : 0);
   view.innerHTML = `
     <div class="card"><div class="card-h"><div><h2>${esc(op.nave)} · Orden ${esc(op.orden)}</h2>
       <div class="muted small">${esc(op.cliente || '')} · ${esc(op.producto || '')} · ${esc(op.punto_salida || '')} → ${esc(op.punto_llegada || '')}
@@ -45,7 +51,7 @@ export async function vTablero(view) {
       ${kpi('TN programadas', num(t.tn_programadas), `${num(d.preacopio.acopio.viajes_total, 0)} viajes estimados`)}
       ${D ? kpi('TN despachadas', num(t.tn_despacho), `${pctAv(t.pct_despacho)} · restan ${num(Math.max(0, t.tn_rest_despacho))}`, t.pct_despacho) : ''}
       ${kpi(D ? 'TN acopiadas (puerto)' : `TN recibidas (${esc(SE.puertoCorto)})`, num(t.tn_acopio), `${pctAv(t.pct_acopio)} · restan ${num(Math.max(0, t.tn_rest_acopio))}`, t.pct_acopio)}
-      ${D ? kpi('En tránsito', num(t.tn_transito), `${t.viajes_pendientes} viajes por descargar`) : kpi('Viajes restantes', num(viajesResta('acopio'), 0), `a ${num(tnUnidad)} TN por unidad`)}
+      ${D ? kpi('En tránsito', num(t.tn_transito), `${t.viajes_pendientes} viajes por descargar`) : kpi('Viajes restantes', num(viajesResta('acopio'), 0), notaUnidad(pRepA))}
       ${kpi('Viajes', num(t.viajes, 0), D ? `${t.viajes_descargados} descargados · ${t.viajes_devueltos} devueltos` : `${t.viajes_descargados} recibidos · ${t.viajes_devueltos} devueltos`)}
       ${kpi('Unidades activas', num(t.unidades_activas, 0), `${d.unidades_en_lista} en lista · mín. requerido ${d.preacopio.unidades_necesarias}`)}
       ${kpi('Prom. TN / unidad', num(t.peso_prom_unidad), D ? `Dif. puerto − planta: ${num(t.diferencia_acopio_despacho)} TN` : `peso en ${esc(SE.puertoCorto)} · ${num(t.viajes_descargados, 0)} viajes`)}
