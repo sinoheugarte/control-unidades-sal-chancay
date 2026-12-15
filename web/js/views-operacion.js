@@ -136,7 +136,7 @@ export async function vTablero(view) {
   const tr = d.transportistas.filter((x) => x.tn_acopio > 0).sort((a, b) => b.tn_acopio - a.tn_acopio);
   const totTr = tr.reduce((a, x) => a + (x.tn_acopio || 0), 0);
   // Avance de despacho y de acopio (dona con el % al centro y leyenda abajo, como en el Excel)
-  [...(D ? [['despacho', t.tn_despacho, t.tn_rest_despacho, c.serie[0]]] : []), ['acopio', t.tn_acopio, t.tn_rest_acopio, c.serie[2]]].forEach(([k, hecho, resta, color]) => {
+  [...(D ? [['despacho', t.tn_despacho, t.tn_rest_despacho, t.pct_despacho, c.serie[0]]] : []), ['acopio', t.tn_acopio, t.tn_rest_acopio, t.pct_acopio, c.serie[2]]].forEach(([k, hecho, resta, avance, color]) => {
     const css = getComputedStyle(document.documentElement);
     chart($(`#ch-dona-${k}`), {
       type: 'doughnut',
@@ -144,7 +144,8 @@ export async function vTablero(view) {
         datasets: [{ data: [Math.max(0, hecho || 0), Math.max(0, resta || 0)], backgroundColor: [color, css.getPropertyValue('--surface-3').trim() || '#1a2b47'],
           borderWidth: 0, borderRadius: 8, spacing: 3, hoverOffset: 6 }] },
       options: { cutout: '74%', plugins: { legend: { display: false },
-        tooltip: { callbacks: { label: (x) => ` ${num(x.raw)} TN · ${pct(x.raw / ((hecho || 0) + Math.max(0, resta || 0) || 1))}` } } },
+        // Mismo % que el centro y la leyenda: lo hecho se trunca y lo restante se redondea hacia arriba
+        tooltip: { callbacks: { label: (x) => ` ${num(x.raw)} TN · ${x.dataIndex === 0 ? pctAv(avance) : pctResta(avance)}` } } },
         animation: { animateRotate: true, duration: 1100, easing: 'easeOutQuart' } },
     });
   });
