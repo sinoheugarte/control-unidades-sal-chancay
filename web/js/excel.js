@@ -333,7 +333,11 @@ export function importarParacas(D, T, wb, usuario) {
     if (/^TOTAL/i.test(String(r.get(...COL_P.dia) ?? '')) || /^TOTAL/i.test(String(placa || ''))) continue;
     res.filas++;
     if (!placa) { res.omitidos++; res.errores.push(`Fila ${r._row}: falta la placa`); continue; }
-    if (!ticket && !guia) { res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): falta la guía y el ticket`); continue; }
+    if (!ticket && !guia) {
+      // Filas preparadas de antemano (sólo placa/empresa, sin peso ni horas): aún no son viajes, se ignoran sin aviso
+      if (r.get(...COL_P.peso) == null && r.get(...COL_P.ingreso) == null && r.get(...COL_P.salida) == null) { res.filas--; continue; }
+      res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): falta la guía y el ticket`); continue;
+    }
     const peso = toTn(r.get(...COL_P.peso));
     const t = tarja && tarja.get(r._row);
     if (tarja && !t) { res.omitidos++; res.errores.push(`Fila ${r._row} (${placa}): sin hora de ingreso`); continue; }
@@ -344,7 +348,12 @@ export function importarParacas(D, T, wb, usuario) {
     const nombreT = str(r.get(...COL_P.transporte));
     const datos = { placa, guia: guia || null, ticket: devuelto ? '-' : ticket, peso_destino: peso, ingreso_en: ingreso, salida_en: salida,
       fecha_recepcion: fecha, jornada_recepcion: jornada, ...(devuelto && ticket ? { observacion: `Devuelto · ticket ${ticket}` } : {}) };
-    const e = (guia && porGuia.get(guia)) || (ticket && porTicket.get(ticket));
+    // Mismo viaje: por guía; por ticket sólo si no hay guía o la guía coincide. Un ticket repetido con otra guía
+    // (error de digitación en el puerto) es otro viaje: se registra aparte y se avisa, para no reemplazar uno con otro.
+    const eG = guia && porGuia.get(guia);
+    const eT = !eG && ticket && ticket !== '-' ? porTicket.get(ticket) : null;
+    const e = eG || (eT && (!guia || !eT.guia || eT.guia === guia) ? eT : null);
+    if (!e && eT) (res.avisos = res.avisos || []).push(`Fila ${r._row} (${placa}, guía ${guia}): el ticket ${ticket} se repite con la guía ${eT.guia} (${eT.placa}); se registró como viaje aparte. Revise el ticket en el reporte.`);
     const tid = (e && e.transportista_id) || resolverTransportista(T, D, nombreT, placa);
     if (!tid) res.sin_transportista.push(`${placa} (${nombreT || 'sin nombre'})`);
     asegurarParticipacion(D, tid);
@@ -356,7 +365,7 @@ export function importarParacas(D, T, wb, usuario) {
     } else {
       const nv = nuevoViaje(D, { ...datos, transportista_id: tid || null, peso_origen: null, despacho_en: null }, usuario);
       D.viajes.push(nv);
-      if (guia) porGuia.set(guia, nv); if (ticket) porTicket.set(ticket, nv);
+      if (guia) porGuia.set(guia, nv); if (ticket && !porTicket.has(ticket)) porTicket.set(ticket, nv);
       res.insertados++;
     }
   }
