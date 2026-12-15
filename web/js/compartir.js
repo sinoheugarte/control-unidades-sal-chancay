@@ -322,7 +322,10 @@ export async function compartirBlob(generar, titulo) {
         <label class="full">Asunto<input name="asunto" value="${esc(asunto)}" maxlength="250" required></label>
         <label class="full">Mensaje (opcional)<textarea name="mensaje" rows="3">Comparto el reporte "${esc(asunto)}".</textarea></label>
       </div>`,
-    onSubmit: async (f) => {
+    onSubmit: async (f, form) => {
+      // Lo que está pasando, en el mismo botón (antes sólo se veía gris y parecía colgado)
+      const btn = form?.querySelector('button[type=submit]');
+      const paso = (t) => { if (btn) btn.textContent = t; };
       const para = String(f.para || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
       if (!para.length) throw new Error('Ingrese al menos un correo');
       const tema = String(f.asunto || '').trim() || asunto;
@@ -334,7 +337,10 @@ export async function compartirBlob(generar, titulo) {
           : `<p><a href="${esc(url)}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px">Ver reporte</a></p>`}${pie}</div>`;
       try {
         if (archivo && blob.size > 2.8 * 1024 * 1024) throw new Error(`el archivo pesa ${tam} (máximo 2.8 MB por correo); envíelo por WhatsApp o descárguelo`);
-        await G.asegurarPermisoCorreo();
+        paso('Verificando permiso…');
+        const avisoPermiso = setTimeout(() => toast('Autorice el envío en la ventana de Microsoft (puede haber quedado detrás de esta ventana).'), 2500);
+        try { await G.asegurarPermisoCorreo(); } finally { clearTimeout(avisoPermiso); }
+        paso(archivo ? `Enviando ${tam}…` : 'Enviando…');
         await G.enviarCorreo({ para, asunto: tema, html: cuerpo, adjuntos: archivo ? [{ nombre, tipo: 'text/html', base64: await aBase64(blob) }] : [] });
         toast(archivo ? `Reporte enviado como archivo a ${para.join(', ')}` : `Enlace enviado a ${para.join(', ')}`);
       } catch (e) {

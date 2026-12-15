@@ -78,8 +78,12 @@ export async function login(extra = []) {
     location.href = u.toString();
     return new Promise(() => {});
   }
+  try { popup.focus(); } catch { /* */ }
+  const inicio = Date.now();
   const href = await new Promise((resolve, reject) => {
     const t = setInterval(() => {
+      // Ventana de Microsoft olvidada (p. ej. quedó detrás): no se espera indefinidamente
+      if (Date.now() - inicio > 180000) { clearInterval(t); try { popup.close(); } catch { /* */ } reject(new Error('No se completó el inicio de sesión de Microsoft a tiempo')); return; }
       if (popup.closed) { clearInterval(t); reject(new Error('Se canceló el inicio de sesión')); return; }
       try {
         if (popup.location.href.startsWith(redir) && /[?&](code|error)=/.test(popup.location.search)) {
@@ -143,9 +147,9 @@ export async function fetchRed(url, op = {}, intentos = 3) {
     }
   }
 }
-async function g(path, { method = 'GET', headers = {}, body, raw = false } = {}) {
+async function g(path, { method = 'GET', headers = {}, body, raw = false, signal } = {}) {
   // Sólo las lecturas se reintentan solas: una escritura repetida podría duplicarse
-  const r = await fetchRed(path.startsWith('http') ? path : `${GRAPH}/${path}`, { method, headers: { Authorization: `Bearer ${await token()}`, ...headers }, body }, method === 'GET' ? 3 : 1);
+  const r = await fetchRed(path.startsWith('http') ? path : `${GRAPH}/${path}`, { method, headers: { Authorization: `Bearer ${await token()}`, ...headers }, body, signal }, method === 'GET' ? 3 : 1);
   if (r.status === 401) { ls.del(TOKEN_KEY); throw Object.assign(new Error('Sesión expirada, vuelva a ingresar'), { status: 401 }); }
   if (raw) return r;
   if (!r.ok) {
@@ -448,11 +452,21 @@ export function abrirCorreo(mailto) {
 /** Envía un correo desde la cuenta del usuario conectado (Outlook / Microsoft 365). */
 export async function enviarCorreo({ para, cc = [], asunto, html, adjuntos = [] }) {
   const dir = (l) => l.map((address) => ({ emailAddress: { address } }));
-  const r = await g('me/sendMail', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, raw: true,
+  // Límite de tiempo: con un adjunto grande y una red lenta, el envío no debe quedarse esperando sin fin
+  const ctl = new AbortController();
+  const peso = adjuntos.reduce((a, x) => a + (x.base64?.length || 0), 0);
+  const limite = setTimeout(() => ctl.abort(), 60000 + Math.round(peso / 1024 / 1024) * 30000);
+  let r;
+  try {
+    r = await g('me/sendMail', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, raw: true, signal: ctl.signal,
     body: JSON.stringify({ message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: dir(para), ccRecipients: dir(cc),
       ...(adjuntos.length ? { attachments: adjuntos.map((x) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: x.nombre, contentType: x.tipo, contentBytes: x.base64 })) } : {}) }, saveToSentItems: true }),
-  });
+    });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw new Error('el envío tardó demasiado (conexión lenta)');
+    throw e;
+  } finally { clearTimeout(limite); }
   if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).error?.message || m; } catch { /* */ } throw new Error(`No se pudo enviar el correo: ${m}`); }
 }
 
