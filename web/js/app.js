@@ -207,6 +207,7 @@ function shell(root, ruta) {
         ${esInvitado() ? '' : `<button class="btn sm fx" id="b-html" data-fx="html" title="Descargar esta pantalla como página HTML">${FX.html}<span class="who">HTML</span></button>`}
         ${esTransp() || esInvitado() ? '' : `<button class="btn sm fx" id="b-link" data-fx="link" title="Crear un enlace de esta pantalla para compartir por correo">${FX.link}<span class="who">Compartir</span></button>`}
         ${instalada() ? '' : '<button class="btn sm b-instalar" title="Instalar en este dispositivo">📲 <span class="who">Instalar app</span></button>'}
+        ${esInvitado() ? '' : '<button class="btn sm" id="b-actualizar" title="Volver a leer los datos de SharePoint" aria-label="Actualizar datos">⟳ <span class="who">Actualizar</span></button>'}
         <button class="btn sm" id="tema" title="Cambiar tema claro/oscuro">Tema</button>
         <button class="btn sm" id="perfil" title="Mi cuenta: cambiar contraseña"><span class="who">${esc(state.user.nombre)} · </span>${esc(state.user.rol)}</button>
         <button class="btn sm" id="salir">Salir</button>
@@ -387,7 +388,7 @@ async function render() {
     await RUTAS[r].v(view, { rerender: () => id === renderId && render() });
     destruirGraficos(); // libera los de la pantalla anterior (ya fuera del documento)
   } catch (err) {
-    if (id === renderId) view.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    if (id === renderId) view.innerHTML = `<div class="alert bad" data-error-vista>${esc(err.message)} <button class="btn sm" data-reintentar style="margin-left:8px">Reintentar</button></div>`;
   } finally { clearTimeout(cargando); }
   if (id !== renderId) return;
   // Entrada escalonada de los bloques de la pantalla
@@ -496,8 +497,37 @@ async function revisarVersion() {
   } catch { /* sin conexión */ }
 }
 revisarVersion();
-setInterval(revisarVersion, 5 * 60 * 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
+setInterval(revisarVersion, 2 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { revisarVersion(); autoActualizar(); } });
+
+/* ---------- Actualizar datos: botón ⟳ y automática (cada 60 s, si alguien cambió algo en SharePoint) ---------- */
+// No se repinta mientras el usuario escribe, tiene una ventana abierta o hay algo procesándose
+const ocupado = () => document.hidden || document.querySelector('dialog[open], .sede-inicio, .cargando')
+  || (document.activeElement && document.activeElement.closest?.('#view') && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName));
+async function repintarConservando() {
+  const y = window.scrollY, x = [...document.querySelectorAll('#view .table-wrap, #view [class*="wrap"]')].map((el) => el.scrollLeft);
+  await render();
+  window.scrollTo(0, y);
+  document.querySelectorAll('#view .table-wrap, #view [class*="wrap"]').forEach((el, i) => { if (x[i]) el.scrollLeft = x[i]; });
+}
+let revisando = false;
+async function autoActualizar() {
+  if (revisando || !state.user || ocupado()) return;
+  revisando = true;
+  try {
+    // Si la pantalla quedó con un error de conexión, se reintenta directamente
+    if (document.querySelector('[data-error-vista]')) { B.olvidarCache(); await render(); return; }
+    if (await B.hayCambios()) { B.olvidarCache(); if (!ocupado()) await repintarConservando(); }
+  } catch { /* sin conexión: se vuelve a intentar en el próximo ciclo */ } finally { revisando = false; }
+}
+setInterval(autoActualizar, 60 * 1000);
+window.addEventListener('online', () => setTimeout(autoActualizar, 1500));
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#b-actualizar, [data-reintentar]');
+  if (!b) return;
+  b.disabled = true; b.classList.add('girando');
+  try { B.olvidarCache(); await repintarConservando(); toast('Datos actualizados'); } finally { b.disabled = false; b.classList.remove('girando'); }
+});
 window.addEventListener('hashchange', () => { if (!document.querySelector('.sede-inicio')) render(); });
 // Redibuja la vista actual (p. ej. tras cada viaje de la ventana de registro continuo)
 window.addEventListener('app:render', () => { if (!document.querySelector('.sede-inicio')) render(); });

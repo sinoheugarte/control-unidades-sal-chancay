@@ -131,8 +131,21 @@ export function logout() {
   driveId = null;
 }
 
+/** fetch con reintentos ante cortes de red ("Failed to fetch": Wi-Fi o datos que se caen un momento, equipo que
+ *  despierta de suspensión): 3 intentos con espera creciente; si persiste, un mensaje claro en vez del técnico. */
+const SIN_RED = 'No hay conexión con Microsoft 365 (SharePoint). Revise su internet; la pantalla se actualizará sola al volver la conexión.';
+export async function fetchRed(url, op = {}, intentos = 3) {
+  for (let i = 0; ; i++) {
+    try { return await fetch(url, op); } catch (e) {
+      if (e?.name === 'AbortError') throw e;
+      if (i >= intentos - 1) throw Object.assign(new Error(SIN_RED), { sinRed: true });
+      await new Promise((ok) => setTimeout(ok, 800 * (i + 1) * (i + 1)));
+    }
+  }
+}
 async function g(path, { method = 'GET', headers = {}, body, raw = false } = {}) {
-  const r = await fetch(path.startsWith('http') ? path : `${GRAPH}/${path}`, { method, headers: { Authorization: `Bearer ${await token()}`, ...headers }, body });
+  // Sólo las lecturas se reintentan solas: una escritura repetida podría duplicarse
+  const r = await fetchRed(path.startsWith('http') ? path : `${GRAPH}/${path}`, { method, headers: { Authorization: `Bearer ${await token()}`, ...headers }, body }, method === 'GET' ? 3 : 1);
   if (r.status === 401) { ls.del(TOKEN_KEY); throw Object.assign(new Error('Sesión expirada, vuelva a ingresar'), { status: 401 }); }
   if (raw) return r;
   if (!r.ok) {
@@ -171,13 +184,20 @@ export async function leerJSON(nombre) {
   const url = meta['@microsoft.graph.downloadUrl'];
   // Con URL de descarga pre-autenticada (lo normal); si no viene, se descarga por Graph.
   const d = url
-    ? await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now())
+    ? await fetchRed(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now())
     : await g(`${ruta}:/content`, { raw: true });
   if (!d.ok) throw new Error(`No se pudo descargar ${nombre} (${d.status})`);
   const texto = await d.text();
   let data;
   try { data = texto.trim() ? JSON.parse(texto) : null; } catch { throw new Error(`El archivo ${nombre} en SharePoint está dañado (no es JSON válido)`); }
   return { data, etag: meta.eTag };
+}
+
+/** Sólo la versión (eTag) de un archivo, sin descargarlo: para saber si alguien lo cambió. */
+export async function etagDe(nombre) {
+  const r = await g(await rutaItem(nombre), { raw: true });
+  if (!r.ok) return null;
+  return (await r.json()).eTag || null;
 }
 
 /** Lee un archivo compartido con enlace de SharePoint (token "u!…" de la API /shares). */

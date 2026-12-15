@@ -744,3 +744,20 @@ dialog.dlg-viaje .dh [data-close] { width: 40px; height: 40px; font-size: 18px; 
 .foto-it .foto-sec { font-weight: 700; }
 .foto-it .foto-sec.acopio { color: var(--ok); }
 .foto-it .foto-sec.embarque { color: #8b5cf6; }
+
+/* Botón Actualizar mientras lee */
+#b-actualizar.girando { opacity: .7; }
+/* App instalada en Windows/Mac con la barra de título integrada: deja libre la zona de los botones de la ventana */
+@media (display-mode: window-controls-overlay) {
+  .top { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 14px); }
+}
+/* Pantallas medianas (laptops): la barra superior en una sola línea; los botones secundarios sólo con ícono
+   (el usuario y Salir siempre visibles) */
+@media (max-width: 1599px) {
+  .top { flex-wrap: nowrap; gap: 8px; }
+  .top h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .top .fx .who, .top .b-instalar .who, .top #b-actualizar .who { display: none; }
+  .top label[style*="min-width"] { min-width: 170px !important; flex-shrink: 1; }
+  .top select { max-width: 240px; }
+  .top .btn { flex-shrink: 0; }
+}

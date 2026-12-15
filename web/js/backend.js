@@ -121,6 +121,21 @@ async function mutarRaizUsuarios(d) {
 }
 /** Al cambiar de sede se descartan los datos en memoria. */
 export function cambiarSede() { cache.clear(); opActualId = null; }
+/** Botón "Actualizar": la próxima lectura vuelve a SharePoint (se conserva lo leído para no dejar la pantalla vacía). */
+export function olvidarCache() { for (const c of cache.values()) c.at = 0; }
+/** Actualización automática: ¿cambió el índice o la operación abierta en SharePoint desde la última lectura?
+ *  Sólo consulta la versión de los archivos (no los descarga). */
+export async function hayCambios() {
+  const fs = [fis(INDICE)];
+  if (opActualId) fs.push(fis(leerSync().operaciones.find((x) => x.id === Number(opActualId))?.archivo || `op-${opActualId}.json`));
+  for (const f of fs) {
+    const antes = cache.get(f)?.etag;
+    if (!antes) continue;
+    const ahora = await G.etagDe(f);
+    if (ahora && ahora !== antes) return true;
+  }
+  return false;
+}
 
 function historial(D, accion, detalle) {
   D.historial = D.historial || [];
