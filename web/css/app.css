@@ -230,9 +230,10 @@ th {
 tbody tr { transition: background-color .12s ease; }
 tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 tbody tr:hover td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
-/* Participación: empresas que no participan, en rojo */
-tbody tr.fila-no-part td, tbody tr.fila-no-part:nth-child(even) td { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: color-mix(in srgb, var(--bad) 55%, var(--text)); }
-tbody tr.fila-no-part:hover td { background: color-mix(in srgb, var(--bad) 24%, var(--surface)); }
+/* Participación: empresas que no participan; detalle: viajes con guía o ticket repetidos (en rojo) */
+.obs-alerta { font-weight: 600; white-space: normal; min-width: 220px; display: inline-block; }
+tbody tr.fila-no-part td, tbody tr.fila-no-part:nth-child(even) td, tbody tr.fila-alerta td, tbody tr.fila-alerta:nth-child(even) td { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: color-mix(in srgb, var(--bad) 55%, var(--text)); }
+tbody tr.fila-no-part:hover td, tbody tr.fila-alerta:hover td { background: color-mix(in srgb, var(--bad) 24%, var(--surface)); }
 tfoot td { font-weight: 800; background: var(--surface-3); position: sticky; bottom: 0; z-index: 1; border-bottom: 0; }
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 750; }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }

@@ -212,11 +212,26 @@ export async function vViajes(view, ctx) {
     </div>
     <div id="tbl"></div>
   </div>`;
+  // Viajes observados: guía o ticket repetidos en la operación (se resaltan en rojo y se explica el motivo)
+  const repetidos = (k) => { const m = new Map(); for (const v of viajes) { const x = String(v[k] ?? '').trim(); if (x && x !== '-') m.set(x, [...(m.get(x) || []), v]); } return m; };
+  const porGuia = repetidos('guia'), porTicket = repetidos('ticket');
+  const otros = (lista, v) => lista.filter((x) => x !== v).map((x) => `${x.placa}${x.nro ? ` (viaje ${x.nro})` : ''}`).join(', ');
+  const motivos = new Map();
+  for (const v of viajes) {
+    const m = [];
+    const g = porGuia.get(String(v.guia ?? '').trim()), t = porTicket.get(String(v.ticket ?? '').trim());
+    if (g && g.length > 1) m.push(`Guía ${v.guia} repetida: también en ${otros(g, v)}`);
+    if (t && t.length > 1) m.push(`Ticket ${v.ticket} repetido: también en ${otros(t, v)}`);
+    if (m.length) motivos.set(v.id, m);
+  }
+  if (motivos.size) $('#fs').insertAdjacentHTML('beforeend', `<option value="__obs">Observados (${motivos.size})</option>`);
+  const obsTexto = (v) => [...(motivos.get(v.id) || []), ...(v.observacion ? [v.observacion] : [])].join(' · ');
+  const colObs = { t: 'Observación', f: (v) => (motivos.has(v.id) ? `<span class="obs-alerta">${esc(obsTexto(v))}</span>` : esc(obsTexto(v))) };
   $('#ft').value = filtros.t; $('#fs').value = filtros.s; $('#ff').value = filtros.f;
   const pintar = () => {
     const q = filtros.q.toUpperCase();
     const fil = viajes.filter((v) => (!q || [v.placa, v.guia, v.ticket].some((x) => String(x || '').toUpperCase().includes(q)))
-      && (!filtros.t || String(v.transportista_id) === filtros.t) && (!filtros.s || v.status === filtros.s) && (!filtros.f || diaDe(v) === filtros.f));
+      && (!filtros.t || String(v.transportista_id) === filtros.t) && (!filtros.s || (filtros.s === '__obs' ? motivos.has(v.id) : v.status === filtros.s)) && (!filtros.f || diaDe(v) === filtros.f));
     const sum = (k) => fil.reduce((s, v) => s + (Number(v[k]) || 0), 0);
     // Indicadores de lo filtrado (se actualizan con los filtros)
     const desc = fil.filter((v) => v.status === 'DESCARGADO');
@@ -239,7 +254,7 @@ export async function vViajes(view, ctx) {
       { t: 'Tipo de viaje', k: 'tipo' }, { t: 'Hora ingreso CSPCP', f: (v) => fechaHora(v.ingreso_en) }, { t: 'Hora salida CSPCP', f: (v) => fechaHora(v.salida_en) },
       { t: 'Tiempo', f: (v) => minutos(v.tiempo_min) }, { t: 'Rango', f: (v) => rangoPill(v.rango) },
       { t: '# Reporte despacho', k: 'rep_despacho_calc' }, { t: '# Reporte acopio', k: 'rep_acopio_calc' }, { t: 'Viaje x unidad', k: 'vuelta' },
-      { t: 'Status', f: (v) => statusPill(v.status) },
+      { t: 'Status', f: (v) => statusPill(v.status) }, colObs,
       ...(puedeEscribir() ? [{ t: '', f: (v) => `<button class="btn sm" data-edit="${v.id}">Editar</button>` }] : []),
     ] : [
       // Pisco: las columnas del REPORTE PARACAS
@@ -249,9 +264,10 @@ export async function vViajes(view, ctx) {
       { t: 'Cant. acum. TN', k: 'acumulado', n: 1 }, { t: 'Cant. rest. TN', k: 'restante', n: 1 }, { t: 'Tipo de viaje', k: 'tipo' },
       { t: `Hora ingreso ${SE.puertoCorto}`, f: (v) => fechaHora(v.ingreso_en) }, { t: `Hora salida ${SE.puertoCorto}`, f: (v) => fechaHora(v.salida_en) },
       { t: 'Tiempo', f: (v) => minutos(v.tiempo_min) }, { t: 'Rango', f: (v) => rangoPill(v.rango) },
-      { t: '# Reporte acopio', k: 'rep_acopio_calc' }, { t: 'Viaje x unidad', k: 'vuelta' }, { t: 'Status', f: (v) => statusPill(v.status) },
+      { t: '# Reporte acopio', k: 'rep_acopio_calc' }, { t: 'Viaje x unidad', k: 'vuelta' }, { t: 'Status', f: (v) => statusPill(v.status) }, colObs,
       ...(puedeEscribir() ? [{ t: '', f: (v) => `<button class="btn sm" data-edit="${v.id}">Editar</button>` }] : []),
     ], fil, {
+      rowAttr: (v) => (motivos.has(v.id) ? `class="fila-alerta" title="${esc(motivos.get(v.id).join(' · '))}"` : ''),
       empty: viajes.length ? 'Ningún viaje coincide con el filtro' : `Aún no hay viajes. Importe el ${D ? SE.reporteOrigen : SE.reportePuerto} o regístrelos.`,
       foot: D ? [`${fil.length} viajes`, '', '', '', '', '', num(sum('peso_origen')), '', '', '', num(sum('peso_destino_calc')), num(sum('diferencia'))]
         : [`${fil.length} viajes`, '', '', '', '', '', '', num(sum('peso_destino_calc'))],
