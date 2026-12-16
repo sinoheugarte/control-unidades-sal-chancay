@@ -94,7 +94,12 @@ function enriquecerViajes(viajes, op, reportes = []) {
   const repD = reportes.filter((r) => r.tipo === 'despacho');
   const repA = reportes.filter((r) => r.tipo === 'acopio');
   // Igual que el Excel: el N° de viaje y la vuelta siguen el orden de registro (orden de filas del reporte de planta).
-  const ordenados = [...viajes].sort((a, b) => a.id - b.id);
+  // Pisco: los viajes del REPORTE PARACAS van en el orden de sus filas en el reporte (orden_reporte); los registrados
+  // a mano, después, en orden de registro. Así el N° de viaje de la app coincide con el del reporte.
+  const porId = [...viajes].sort((a, b) => a.id - b.id);
+  const maxOrden = Math.max(0, ...viajes.map((v) => Number(v.orden_reporte) || 0));
+  const clave = new Map(porId.map((v, i) => [v, Number(v.orden_reporte) > 0 ? Number(v.orden_reporte) : maxOrden + 1 + i]));
+  const ordenados = maxOrden ? porId.sort((a, b) => clave.get(a) - clave.get(b) || a.id - b.id) : porId;
   const vueltas = new Map();
   let acum = 0;
   const prog = op.tn_programadas || 0;

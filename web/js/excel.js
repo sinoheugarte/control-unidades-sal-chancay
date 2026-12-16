@@ -346,7 +346,10 @@ export function importarParacas(D, T, wb, usuario) {
     const fecha = (!tarja && C.normDate(r.get(...COL_P.dia))) || turno.fecha, jornada = (!tarja && str(r.get(...COL_P.jornada))) || turno.jornada;
     const devuelto = /DEVUEL|RECHAZ/i.test(String(r.get(...COL_P.tipo) ?? ''));
     const nombreT = str(r.get(...COL_P.transporte));
-    const datos = { placa, guia: guia || null, ticket: devuelto ? '-' : ticket, peso_destino: peso, ingreso_en: ingreso, salida_en: salida,
+    // Posición del viaje en el reporte (fila): la app numera los viajes en ese orden, igual que el reporte.
+    // Se usa la fila y no la columna ITEM, que a veces trae errores de digitación (p. ej. dos "151").
+    const orden = r._row;
+    const datos = { placa, guia: guia || null, ticket: devuelto ? '-' : ticket, peso_destino: peso, ingreso_en: ingreso, salida_en: salida, orden_reporte: orden,
       fecha_recepcion: fecha, jornada_recepcion: jornada, ...(devuelto && ticket ? { observacion: `Devuelto · ticket ${ticket}` } : {}) };
     // Mismo viaje: por guía; por ticket sólo si no hay guía o la guía coincide. Un ticket repetido con otra guía
     // (error de digitación en el puerto) es otro viaje: se registra aparte y se avisa, para no reemplazar uno con otro.
@@ -354,7 +357,8 @@ export function importarParacas(D, T, wb, usuario) {
     const eT = !eG && ticket && ticket !== '-' ? porTicket.get(ticket) : null;
     const e = eG || (eT && (!guia || !eT.guia || eT.guia === guia) ? eT : null);
     if (!e && eT) (res.avisos = res.avisos || []).push(`Fila ${r._row} (${placa}, guía ${guia}): el ticket ${ticket} se repite con la guía ${eT.guia} (${eT.placa}); se registró como viaje aparte. Revise el ticket en el reporte.`);
-    const tid = (e && e.transportista_id) || resolverTransportista(T, D, nombreT, placa);
+    // La empresa la indica el reporte; si no la trae (o no se reconoce), se conserva la del viaje o se deduce por la placa
+    const tid = (nombreT && resolverTransportista(T, D, nombreT, null)) || (e && e.transportista_id) || resolverTransportista(T, D, nombreT, placa);
     if (!tid) res.sin_transportista.push(`${placa} (${nombreT || 'sin nombre'})`);
     asegurarParticipacion(D, tid);
     if (e) {
