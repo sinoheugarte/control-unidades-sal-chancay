@@ -432,8 +432,20 @@ export async function vTransportistas(view, ctx) {
 }
 
 /** Editar / crear una empresa del maestro (también se usa desde Usuarios). */
-export function transpModal(t, done) {
+export async function transpModal(t, done) {
   const nuevo = !t; t = t || {};
+  // Acceso al portal (sólo administradores): el usuario que ya tiene la empresa o, si no tiene, darle acceso aquí mismo
+  const usuariosT = !nuevo && esAdmin() ? ((await api('/usuarios').catch(() => ({ usuarios: [] }))).usuarios || []).filter((u) => u.rol === 'transportista' && u.transportista_id === t.id) : null;
+  const correosT = String(t.emails || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+  const accesoHtml = !usuariosT ? '' : usuariosT.length
+    ? `<h3 class="full" style="margin:10px 0 0">Acceso al portal</h3>
+      ${usuariosT.map((u) => `<label>Correo de acceso<input value="${esc(u.email)}" readonly></label><label>Nombre del usuario<input value="${esc(u.nombre || '')}" readonly></label>
+        <p class="full small muted" style="margin:-4px 0 0">${u.activo !== false ? 'Activo' : 'Inactivo'} · para cambiar el correo o el nombre use <strong>Usuarios → Editar</strong>.</p>`).join('')}`
+    : `<h3 class="full" style="margin:10px 0 0">Acceso al portal</h3>
+      <label class="check full"><input type="checkbox" name="con_acceso"> Dar acceso al portal (sólo verá y descargará los viajes y unidades de esta empresa)</label>
+      <label>Correo de acceso<input name="acceso_email" type="email" list="dl-correos-t" value="${esc(correosT[0] || '')}" autocomplete="off" disabled>
+        <datalist id="dl-correos-t">${correosT.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      <label>Nombre del usuario<input name="acceso_nombre" value="${esc(t.contacto || '')}" disabled></label>`;
   const dlg = modal({
     title: nuevo ? 'Nuevo transportista' : t.nombre_comercial,
     body: `<div class="form">
@@ -443,13 +455,31 @@ export function transpModal(t, done) {
       <label>Contacto<input name="contacto" value="${esc(t.contacto || '')}"></label>
       <label>Teléfono<input name="telefono" value="${esc(t.telefono || '')}"></label>
       <label class="full">Correos (separados por coma)<input name="emails" value="${esc(t.emails || '')}"></label>
+      ${accesoHtml}
       ${!nuevo && esAdmin() ? '<div class="full"><button type="button" class="btn danger sm" id="b-del">Eliminar</button></div>' : ''}</div>`,
     onSubmit: async (d) => {
-      if (nuevo) await api('/transportistas', { method: 'POST', body: d });
-      else await api(`/transportistas/${t.id}`, { method: 'PUT', body: d });
-      toast('Transportista guardado'); done();
+      const { con_acceso: dar, acceso_email: correo, acceso_nombre: nombreU, ...emp } = d;
+      if (dar && !String(correo || '').includes('@')) throw new Error('Ingrese el correo de acceso o desmarque "Dar acceso al portal"');
+      if (nuevo) await api('/transportistas', { method: 'POST', body: emp });
+      else await api(`/transportistas/${t.id}`, { method: 'PUT', body: emp });
+      if (dar) {
+        const r = await api('/usuarios', { method: 'POST', body: { email: String(correo).trim().toLowerCase(), nombre: nombreU || emp.contacto, rol: 'transportista', transportista_id: t.id } });
+        toast(r?.aviso || `Transportista guardado · acceso para ${correo}`, !!r?.aviso);
+      } else toast('Transportista guardado');
+      done();
     },
   });
+  // Acceso: los campos se activan al marcar; el correo propone los de la empresa y el nombre sigue al contacto
+  const f = dlg.querySelector('form');
+  if (f.con_acceso) {
+    f.con_acceso.addEventListener('change', () => { f.acceso_email.disabled = f.acceso_nombre.disabled = !f.con_acceso.checked; if (f.con_acceso.checked) f.acceso_email.focus(); });
+    f.emails.addEventListener('input', () => {
+      const cs = f.emails.value.split(/[,;\s]+/).filter((x) => x.includes('@'));
+      dlg.querySelector('#dl-correos-t').innerHTML = cs.map((c) => `<option value="${esc(c)}">`).join('');
+      if (!f.acceso_email.value || !cs.includes(f.acceso_email.value)) f.acceso_email.value = cs[0] || '';
+    });
+    f.contacto.addEventListener('input', () => { f.acceso_nombre.value = f.contacto.value; });
+  }
   $('#b-del', dlg)?.addEventListener('click', async () => {
     if (!(await confirmar(`¿Eliminar ${t.nombre_comercial}?`))) return;
     try { await api(`/transportistas/${t.id}`, { method: 'DELETE' }); dlg.close(); dlg.remove(); done(); } catch (e) { toast(e.message, true); }
