@@ -157,10 +157,13 @@ export async function iniciarSesion() {
   }
   if (perfil && (!I || (I.usuarios || []).some((x) => x.email === u.email && x.rol === 'transportista'))) {
     if (perfil.activo === false) throw err(403, 'Su usuario está desactivado. Contacte a Pacífico Despachos.');
-    yo = { id: u.email, usuario: u.email, nombre: perfil.nombre || u.nombre, email: u.email, rol: 'transportista', transportista: perfil.transportista };
+    // Sedes en las que tiene acceso (perfil.sedes); los perfiles antiguos sólo tienen una
+    const sedes = perfil.sedes && Object.keys(perfil.sedes).length ? perfil.sedes : { [perfil.sede || 'chancay']: { transportista: perfil.transportista } };
+    yo = { id: u.email, usuario: u.email, nombre: perfil.nombre || u.nombre, email: u.email, rol: 'transportista', sedes,
+      transportista: (sedes[sede().id] || Object.values(sedes)[0]).transportista };
     return yo;
   }
-  const reg = (I.usuarios || []).find((x) => x.email === u.email);
+  const reg = (I.usuarios || []).find((x) => x.email === u.email && x.rol !== 'transportista') || (I.usuarios || []).find((x) => x.email === u.email);
   // Mientras no haya usuarios configurados, todos son administradores (arranque).
   // Quien no está registrado como usuario es invitado: sólo puede ver los reportes que le compartan.
   const rol = !I.usuarios?.length ? 'admin' : reg ? (reg.activo === false ? null : reg.rol) : 'invitado';
@@ -578,8 +581,9 @@ ruta('POST', '/transportistas/registrar', async (p, b) => {
     if (acceso) {
       I.usuarios = I.usuarios || [];
       if (!I.usuarios.length && acceso !== yo.email) I.usuarios.push({ email: yo.email, nombre: yo.nombre, rol: 'admin', activo: true });
-      const u = I.usuarios.find((x) => x.email === acceso);
-      if (u && u.rol !== 'transportista') throw err(409, `${acceso} ya es un usuario interno (${u.rol})`);
+      const interno = I.usuarios.find((x) => x.email === acceso && x.rol !== 'transportista');
+      if (interno) throw err(409, `${acceso} ya es un usuario interno (${interno.rol})`);
+      const u = I.usuarios.find((x) => x.email === acceso && x.rol === 'transportista' && sedeDeU(x) === sede().id);
       if (u) Object.assign(u, { transportista_id: info.t.id, activo: true, nombre: S(b.acceso_nombre) || u.nombre });
       else I.usuarios.push({ email: acceso, nombre: S(b.acceso_nombre) || info.t.nombre_comercial || acceso, rol: 'transportista', sede: sede().id, transportista_id: info.t.id, activo: true });
     }
@@ -694,7 +698,7 @@ ruta('POST', '/operaciones/:id/confirmaciones/sincronizar', async ({ id }) => {
   ESCRIBE();
   const I = await leer(INDICE);
   const D = await datosOp(id);
-  const us = (I.usuarios || []).filter((u) => u.rol === 'transportista' && u.activo !== false && u.transportista_id);
+  const us = (I.usuarios || []).filter((u) => u.rol === 'transportista' && sedeDeU(u) === sede().id && u.activo !== false && u.transportista_id);
   const nuevas = [];
   for (const p of D.op_transportistas) {
     if (p.reporte_confirmado && p.confirmado_origen === 'portal') continue;
@@ -1175,7 +1179,11 @@ ruta('POST', '/usuarios', async (p, b) => {
     I.usuarios = I.usuarios || [];
     // Al registrar el primer usuario, el administrador actual queda registrado también para no perder el acceso.
     if (!I.usuarios.length && email !== yo.email) I.usuarios.push({ email: yo.email, nombre: yo.nombre, rol: 'admin', activo: true });
-    if (I.usuarios.some((u) => u.email === email)) throw err(409, 'Ese usuario ya está registrado');
+    // Un transportista puede tener acceso en otra sede con el mismo correo (otro registro); un usuario interno, uno solo
+    const dup = b.rol === 'transportista'
+      ? I.usuarios.find((u) => u.email === email && (u.rol !== 'transportista' || sedeDeU(u) === sede().id))
+      : I.usuarios.find((u) => u.email === email);
+    if (dup) throw err(409, dup.rol === 'transportista' && b.rol !== 'transportista' ? 'Ese correo ya es un usuario transportista' : 'Ese usuario ya está registrado');
     I.usuarios.push({ email, nombre: S(b.nombre) || email, rol: b.rol, transportista_id: tid, ...(b.rol === 'transportista' ? { sede: sede().id } : {}), activo: true });
   });
   if (b.rol === 'transportista') return activarPortal(email);
@@ -1186,15 +1194,15 @@ ruta('PUT', '/usuarios/:email', async ({ email }, b) => {
   email = decodeURIComponent(email);
   if (email === yo.email && (b.rol !== 'admin' || b.activo === false)) throw err(400, 'No puede quitarse a sí mismo el rol de administrador ni desactivarse');
   if (b.rol && !['admin', 'operador', 'lector', 'transportista'].includes(b.rol)) throw err(400, 'Rol inválido');
-  const antes = ((await leer(INDICE, true)).usuarios || []).find((x) => x.email === email);
+  const antes = usuarioAqui(await leer(INDICE, true), email);
   if (!antes) throw err(404, 'No encontrado');
   await mutar(INDICE, (I) => {
-    const u = (I.usuarios || []).find((x) => x.email === email); if (!u) throw err(404, 'No encontrado');
+    const u = usuarioAqui(I, email); if (!u) throw err(404, 'No encontrado');
     const rol = b.rol || u.rol;
     Object.assign(u, { nombre: S(b.nombre) || u.nombre, rol, activo: b.activo !== false,
       transportista_id: rol === 'transportista' ? (N(b.transportista_id) ?? u.transportista_id) : null });
   });
-  const ahoraU = ((await leer(INDICE)).usuarios || []).find((x) => x.email === email);
+  const ahoraU = usuarioAqui(await leer(INDICE), email);
   const eraPortal = antes.rol === 'transportista' && antes.activo !== false;
   const esPortal = ahoraU.rol === 'transportista' && ahoraU.activo !== false;
   if (eraPortal && (!esPortal || antes.transportista_id !== ahoraU.transportista_id)) await desactivarPortal(email);
@@ -1207,11 +1215,12 @@ ruta('DELETE', '/usuarios/:email', async ({ email }) => {
   email = decodeURIComponent(email);
   if (email === yo.email) throw err(400, 'No puede eliminarse a sí mismo');
   const I = await leer(INDICE, true);
-  const u = (I.usuarios || []).find((x) => x.email === email);
+  const u = usuarioAqui(I, email);
   if (!u) throw err(404, 'Usuario no encontrado');
   if (u.rol === 'admin' && (I.usuarios || []).filter((x) => x.rol === 'admin' && x.activo !== false).length <= 1) throw err(400, 'No se puede eliminar al único administrador');
   if (u.rol === 'transportista') await desactivarPortal(email);
-  await mutar(INDICE, (X2) => { X2.usuarios = (X2.usuarios || []).filter((x) => x.email !== email); });
+  // Sólo el registro de esta sede (el mismo correo puede seguir con acceso en la otra)
+  await mutar(INDICE, (X2) => { X2.usuarios = (X2.usuarios || []).filter((x) => !(x.email === email && (u.rol === 'transportista' ? x.rol === 'transportista' && sedeDeU(x) === sede().id : x.rol !== 'transportista'))); });
   return { ok: true };
 });
 ruta('PUT', '/usuarios-config', async (p, b) => {
@@ -1229,6 +1238,13 @@ ruta('PUT', '/usuarios-config', async (p, b) => {
      Portal/<correo>/operaciones.json       operaciones en las que participa
      Portal/<correo>/<nombre reporte>.json  sus viajes y unidades de esa operación  */
 function portalDir(email) { return `Portal/${String(email).toLowerCase()}`; }
+/* Un mismo correo de transportista puede tener acceso en Chancay y en Pisco: un registro de usuario por sede.
+   Los usuarios internos tienen un solo registro (para todas las sedes). */
+const sedeDeU = (u) => u.sede || 'chancay';
+function usuarioAqui(I, email) {
+  const us = I.usuarios || [];
+  return us.find((x) => x.email === email && x.rol === 'transportista' && sedeDeU(x) === sede().id) || us.find((x) => x.email === email && x.rol !== 'transportista');
+}
 const publicado = new Map(); // archivo -> JSON publicado en esta sesión (evita reescrituras)
 
 const CAMPOS_OP_PORTAL = ['id', 'nave', 'orden', 'cliente', 'producto', 'dam', 'referencia', 'fecha_inicio', 'punto_salida', 'punto_llegada', 'empresa', 'coordinador', 'jefe_transporte', 'estado', 'eta'];
@@ -1274,14 +1290,14 @@ async function publicarPortalOp(D, soloEmail = null) {
     const dir = portalDir(u.email);
     const archivo = `${dir}/${nombreReporte(D.operacion)}.json`;
     const lista = (await leerPortal(`${dir}/operaciones.json`)) || [];
-    const resto = lista.filter((x) => x.id !== D.operacion.id);
+    const resto = lista.filter((x) => !(x.id === D.operacion.id && (x.sede || sede().id) === sede().id));
     if (!participa) {
       if (resto.length !== lista.length) await escribirSiCambia(`${dir}/operaciones.json`, resto);
       continue;
     }
     await escribirSiCambia(archivo, { ...v, sede: sede().id, generado_en: ahora() });
     const suma = (k) => C.r3(v.viajes.reduce((s, x) => s + (Number(x[k]) || 0), 0));
-    resto.push({ id: D.operacion.id, nombre: v.operacion.nombre, archivo: archivo.split('/').pop(), nave: D.operacion.nave, orden: D.operacion.orden,
+    resto.push({ id: D.operacion.id, sede: sede().id, nombre: v.operacion.nombre, archivo: archivo.split('/').pop(), nave: D.operacion.nave, orden: D.operacion.orden,
       cliente: D.operacion.cliente, estado: D.operacion.estado, viajes: v.viajes.length, pendientes: v.viajes.filter((x) => x.status === C.STATUS.PENDIENTE).length,
       tn_huacho: suma('peso_origen'), tn_cspcp: suma('peso_destino_calc'), unidades: v.unidades.length, ultimo_viaje: v.viajes.map((x) => x.fecha_despacho).sort().pop() || null });
     resto.sort((a, b) => b.id - a.id);
@@ -1324,7 +1340,7 @@ async function enviarProcedimiento(email, t) {
  *  Queda registrado en el usuario: invitacion = { en, ok, error, por }. */
 async function activarPortal(email, { invitar } = {}) {
   const I = await leer(INDICE, true);
-  const u = (I.usuarios || []).find((x) => x.email === email);
+  const u = usuarioAqui(I, email);
   let previa = false;
   if (invitar === undefined) {
     invitar = !u.invitacion?.ok;
@@ -1333,10 +1349,19 @@ async function activarPortal(email, { invitar } = {}) {
   }
   const t = I.transportistas.find((x) => x.id === u.transportista_id);
   const dir = portalDir(email);
-  await escribirSiCambia(`${dir}/perfil.json`, { email, nombre: u.nombre, activo: true,
-    transportista: { id: t.id, ruc: t.ruc, razon_social: t.razon_social, nombre_comercial: t.nombre_comercial } });
+  // Perfil común a las sedes: la empresa de cada sede en "sedes" (Chancay y/o Pisco)
+  const tInfo = { id: t.id, ruc: t.ruc, razon_social: t.razon_social, nombre_comercial: t.nombre_comercial };
+  const prev = await leerPortal(`${dir}/perfil.json`);
+  // Perfil antiguo (sin "sedes"): su empresa era la de la otra sede si allí tiene acceso; si no, era ésta
+  const otraSede = (I.usuarios || []).find((x) => x.email === email && x.rol === 'transportista' && sedeDeU(x) !== sede().id && x.activo !== false);
+  const previas = prev?.activo === false ? {} : prev?.sedes ? prev.sedes
+    : prev?.transportista && (prev.sede || otraSede) && (prev.sede || sedeDeU(otraSede)) !== sede().id ? { [prev.sede || sedeDeU(otraSede)]: { transportista: prev.transportista } } : {};
+  const sedesP = { ...previas, [sede().id]: { transportista: tInfo } };
+  await escribirSiCambia(`${dir}/perfil.json`, { email, nombre: u.nombre, activo: true, sede: sede().id, transportista: tInfo, sedes: sedesP });
+  // Se rehace la lista de operaciones de ESTA sede (las de la otra sede se conservan)
   publicado.delete(`${dir}/operaciones.json`);
-  await escribirSiCambia(`${dir}/operaciones.json`, []);
+  const listaP = (await leerPortal(`${dir}/operaciones.json`)) || [];
+  await escribirSiCambia(`${dir}/operaciones.json`, listaP.filter((x) => x.sede && x.sede !== sede().id));
   for (const o of I.operaciones) {
     const D = await leer(await opFile(o.id));
     if (D?.operacion) await publicarPortalOp(D, email);
@@ -1355,7 +1380,7 @@ async function activarPortal(email, { invitar } = {}) {
   if (invitar || errorInv || previa) {
     try {
       await mutar(INDICE, (I2) => {
-        const x = (I2.usuarios || []).find((y) => y.email === email); if (!x) return;
+        const x = usuarioAqui(I2, email); if (!x) return;
         if (previa && !errorInv) x.invitacion = { ok: true, en: null, previa: true };
         else if (!errorInv) x.invitacion = { ok: true, en: ahora(), por: yo?.email || null, procedimiento: !errorProc, ...(errorProc ? { error_procedimiento: errorProc } : {}) };
         else x.invitacion = { ...(x.invitacion || { ok: false }), error: errorInv, error_en: ahora() }; // si ya se envió antes, sigue como enviada
@@ -1370,6 +1395,19 @@ async function activarPortal(email, { invitar } = {}) {
 /** Quita el acceso del usuario a su carpeta y marca el perfil como inactivo. */
 async function desactivarPortal(email) {
   const dir = portalDir(email);
+  // ¿Sigue con acceso en la otra sede? Entonces sólo se quita esta sede de su perfil y sus operaciones
+  const R = await leer(INDICE, true);
+  const otra = (R.usuarios || []).some((x) => x.email === email && x.rol === 'transportista' && sedeDeU(x) !== sede().id && x.activo !== false);
+  if (otra) {
+    try {
+      const prev = (await leerPortal(`${dir}/perfil.json`)) || {};
+      const sedesP = { ...(prev.sedes || {}) }; delete sedesP[sede().id];
+      publicado.delete(`${dir}/perfil.json`); publicado.delete(`${dir}/operaciones.json`);
+      await escribirSiCambia(`${dir}/perfil.json`, { ...prev, sedes: sedesP });
+      await escribirSiCambia(`${dir}/operaciones.json`, ((await leerPortal(`${dir}/operaciones.json`)) || []).filter((x) => x.sede && x.sede !== sede().id));
+    } catch (e) { console.warn('desactivar sede', e.message); }
+    return;
+  }
   try { await G.dejarDeCompartir(dir, email); } catch (e) { console.warn('dejarDeCompartir', e.message); }
   try { await G.dejarDeCompartir(`${dir}/Confirmaciones`, email); } catch (e) { console.warn('dejarDeCompartir Confirmaciones', e.message); }
   try { publicado.delete(`${dir}/perfil.json`); await G.guardarJSON(`${dir}/perfil.json`, { email, activo: false }, null); } catch { /* */ }
@@ -1378,7 +1416,7 @@ async function desactivarPortal(email) {
 ruta('POST', '/usuarios/:email/invitacion', async ({ email }) => {
   ADMIN();
   email = decodeURIComponent(email);
-  const u = ((await leer(INDICE, true)).usuarios || []).find((x) => x.email === email);
+  const u = usuarioAqui(await leer(INDICE, true), email);
   if (!u || u.rol !== 'transportista') throw err(404, 'Usuario del portal no encontrado');
   if (u.activo === false) throw err(400, 'El usuario está inactivo: actívelo antes de reenviar la invitación');
   return activarPortal(email, { invitar: true });
@@ -1403,17 +1441,20 @@ ruta('POST', '/portal/republicar', async () => {
 
 /* rutas del propio transportista */
 const exigeTransp = () => { if (yo?.rol !== 'transportista') throw err(403, 'Sólo para usuarios transportistas'); };
-ruta('GET', '/portal/operaciones', async () => { exigeTransp(); return (await G.leerJSON(`${portalDir(yo.email)}/operaciones.json`)).data || []; });
+// Las operaciones de la sede abierta (las antiguas, sin sede, se muestran en la sede donde se publicaron)
+const deEstaSede = (x) => !x.sede || x.sede === sede().id;
+ruta('GET', '/portal/operaciones', async () => { exigeTransp(); return ((await G.leerJSON(`${portalDir(yo.email)}/operaciones.json`)).data || []).filter(deEstaSede); });
 async function vistaPortal(id) {
   exigeTransp();
   const lista = (await G.leerJSON(`${portalDir(yo.email)}/operaciones.json`)).data || [];
-  const e = lista.find((x) => x.id === Number(id));
+  const e = lista.find((x) => x.id === Number(id) && deEstaSede(x));
   if (!e) throw err(404, 'Operación no disponible');
   const { data } = await G.leerJSON(`${portalDir(yo.email)}/${e.archivo}`);
   if (!data) throw err(404, 'Operación no disponible');
   return data;
 }
-const archivoConfirmacion = (email, id) => `${portalDir(email)}/Confirmaciones/op-${Number(id)}.json`;
+// Chancay conserva el nombre de siempre; las otras sedes lo llevan en el nombre (los N° de operación se repiten entre sedes)
+const archivoConfirmacion = (email, id) => `${portalDir(email)}/Confirmaciones/op-${sede().id === 'chancay' ? '' : `${sede().id}-`}${Number(id)}.json`;
 ruta('GET', '/portal/op/:id', async ({ id }) => {
   const v = await vistaPortal(id);
   let mia = null;

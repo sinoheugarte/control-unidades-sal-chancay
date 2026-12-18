@@ -138,9 +138,26 @@ function setOp(id) {
 async function iniciar() {
   state.user = await B.iniciarSesion();
   state.catalogos = await api('/catalogos');
+  if (state.user.rol === 'transportista') ajustarSedeTransportista();
   if (['transportista', 'invitado'].includes(state.user.rol)) { state.ops = []; state.opId = null; return; }
   await cargarOps();
   B.setOpActual(state.opId);
+}
+
+/* Transportistas: entran directo a la operación (sede) donde tienen acceso; si tienen acceso en las dos, eligen.
+   Se recuerda en el equipo para saltar el selector inicial la próxima vez. */
+const sedesTransp = () => Object.keys(state.user?.sedes || {}).filter((k) => SEDES[k]);
+function ajustarSedeTransportista() {
+  const sedes = sedesTransp();
+  try { localStorage.setItem('portal-sedes', JSON.stringify(sedes)); } catch { /* */ }
+  if (sedes.length && !sedes.includes(sedeId())) cambiarSedeTransp(sedes[0], false);
+  state.user.transportista = state.user.sedes?.[sedeId()]?.transportista || state.user.transportista;
+}
+function cambiarSedeTransp(id, pintar = true) {
+  setSede(id); B.cambiarSede(); shellDe = null; rutaAnterior = null;
+  try { sessionStorage.setItem('sede-elegida', id); } catch { /* */ }
+  state.user.transportista = state.user.sedes?.[id]?.transportista || state.user.transportista;
+  if (pintar) { if ((location.hash.replace(/^#\/?/, '').split('?')[0]) !== 'portal') location.hash = '#/portal'; else render(); }
 }
 
 function pintarSelector() {
@@ -192,7 +209,7 @@ function shell(root, ruta) {
     <aside class="side" id="side">
       <div class="brand"><div class="brand-logo">${ICON.viajes}</div><div>Control de Unidades<small>${esc(sede().procesos)}</small></div>
         <button type="button" class="cerrar-menu" id="menu-x" aria-label="Cerrar menú">✕</button></div>
-      ${esTransp() || esInvitado() ? '' : `<button type="button" class="sede-chip" id="b-sede" style="--c:${sede().color}" title="Cambiar de sede">
+      ${esInvitado() || (esTransp() && sedesTransp().length < 2) ? '' : `<button type="button" class="sede-chip" id="b-sede" style="--c:${sede().color}" title="Cambiar de sede">
         <span><small>Sede</small><b>${esc(sede().titulo)}</b></span><i>⇄</i></button>`}
       <nav class="nav">${(esTransp() ? NAV_PORTAL : esInvitado() ? [] : NAV).map(([sec, items]) => `<div class="sep">${sec}</div>${items.filter((k) => !RUTAS[k].admin || esAdmin())
         .map((k) => `<a href="#/${k}" data-k="${k}" style="--c:${COLOR[k] || '#3b82f6'}">${icoNav(k)}<span>${RUTAS[k].t}</span></a>`).join('')}`).join('')}</nav>
@@ -248,11 +265,11 @@ function shell(root, ruta) {
   $('#side').addEventListener('click', (e) => { if (e.target.closest('a') && $('#side').classList.contains('open')) { $('#side').classList.remove('open'); $('#menu-velo').classList.remove('on'); } });
   $('#b-sede')?.addEventListener('click', () => modal({
     title: 'Cambiar de sede',
-    body: `<div class="sede-ops">${Object.values(SEDES).map((s) => `<button type="button" class="sede-op${s.id === sede().id ? ' on' : ''}" data-sede="${s.id}" style="--c:${s.color}">
+    body: `<div class="sede-ops">${Object.values(SEDES).filter((s) => !esTransp() || sedesTransp().includes(s.id)).map((s) => `<button type="button" class="sede-op${s.id === sede().id ? ' on' : ''}" data-sede="${s.id}" style="--c:${s.color}">
       <b>${esc(s.titulo)}</b><small>${esc(s.origen)} → ${esc(s.puerto)}</small><em>${esc(s.procesos)}</em></button>`).join('')}</div>`,
-    onOpen: (dlg) => dlg.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => { dlg.close(); dlg.remove(); if (b.dataset.sede !== sede().id) elegirSede(b.dataset.sede); })),
+    onOpen: (dlg) => dlg.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => { dlg.close(); dlg.remove(); if (b.dataset.sede !== sede().id) (esTransp() ? cambiarSedeTransp : elegirSede)(b.dataset.sede); })),
   }));
-  $('#salir').addEventListener('click', () => { B.cerrarSesion(); state.user = null; shellDe = null; location.hash = '#/login'; });
+  $('#salir').addEventListener('click', () => { try { localStorage.removeItem('portal-sedes'); } catch { /* */ } B.cerrarSesion(); state.user = null; shellDe = null; location.hash = '#/login'; });
   $('#tema').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'light' : 'dark';
@@ -453,6 +470,14 @@ function selectorInicial() {
   let ya = false;
   try { ya = !!sessionStorage.getItem('sede-elegida'); } catch { /* */ }
   if (ya || G.esRetornoLogin() || /^#\/?ver\b/.test(location.hash) || /[?&](code|error)=/.test(location.search)) return false;
+  // Transportista que ya ingresó en este equipo con acceso en una sola sede: entra directo a ella
+  let sp = [];
+  try { sp = JSON.parse(localStorage.getItem('portal-sedes') || '[]').filter((k) => SEDES[k]); } catch { /* */ }
+  if (sp.length === 1 && G.haySesion()) {
+    if (sedeId() !== sp[0]) setSede(sp[0]);
+    try { sessionStorage.setItem('sede-elegida', sp[0]); } catch { /* */ }
+    return false;
+  }
   const ruta = (x) => `${esc(x.origen)} <span>→</span> ${esc(x.puerto)}`;
   const capa = document.createElement('div');
   capa.className = 'login sede-sel sede-inicio';
@@ -461,7 +486,7 @@ function selectorInicial() {
     <div>Control de Unidades<small style="color:var(--muted)">Pacífico Despachos</small></div></div>
     <h2 style="margin:16px 0 4px">¿Qué operación vas a trabajar?</h2>
     <p class="muted" style="margin:0 0 16px">Elige la operación de acopio para comenzar.</p>
-    <div class="sede-ops">${Object.values(SEDES).map((x) => `<button type="button" class="sede-op${x.id === sedeId() ? ' on' : ''}" data-sede="${x.id}" style="--c:${x.color}">
+    <div class="sede-ops">${Object.values(SEDES).filter((x) => sp.length < 2 || !G.haySesion() || sp.includes(x.id)).map((x) => `<button type="button" class="sede-op${x.id === sedeId() ? ' on' : ''}" data-sede="${x.id}" style="--c:${x.color}">
       <b>${esc(x.titulo)}</b><small>${ruta(x)}</small><em>${esc(x.procesos)}</em></button>`).join('')}</div></div>`;
   document.body.appendChild(capa);
   capa.querySelectorAll('[data-sede]').forEach((b) => b.addEventListener('click', () => {

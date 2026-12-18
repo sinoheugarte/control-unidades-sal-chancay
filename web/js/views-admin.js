@@ -396,7 +396,8 @@ export async function vUsuarios(view, ctx) {
   const rolSel = (r) => `<select name="rol" data-rol>${ROLES.map(([k, l]) => `<option value="${k}" ${k === r ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const empSel = (id) => `<label class="full" data-emp>Empresa de transporte *<select name="transportista_id"><option value="">— Seleccione —</option>${transp.map((t) => `<option value="${t.id}" ${t.id === id ? 'selected' : ''}>${esc(t.razon_social)} (${esc(t.nombre_comercial)})</option>`).join('')}</select></label>`;
   const internos = usuarios.filter((u) => u.rol !== 'transportista');
-  const portal = usuarios.filter((u) => u.rol === 'transportista');
+  // Usuarios del portal de ESTA sede (un mismo correo puede tener acceso también en la otra)
+  const portal = usuarios.filter((u) => u.rol === 'transportista' && (u.sede || 'chancay') === sede().id);
   const conAccesoIds = new Set(portal.map((u) => u.transportista_id));
   const sinAcceso = transp.filter((t) => !conAccesoIds.has(t.id)).sort((a, b) => String(a.nombre_comercial).localeCompare(String(b.nombre_comercial)));
   const cols = (conEmpresa) => [
@@ -523,7 +524,7 @@ export async function vUsuarios(view, ctx) {
     }
     const email = e.target.closest('[data-u]')?.dataset.u;
     if (!email) return;
-    const u = usuarios.find((x) => x.email === email);
+    const u = portal.find((x) => x.email === email) || usuarios.find((x) => x.email === email && x.rol !== 'transportista');
     if (u.rol === 'transportista') return editarAccesoModal(u, transp, ctx.rerender);
     modal({
       title: `Editar ${u.email}`, body: formUsuario(u, u.rol === 'transportista'), onOpen: alAbrir,
