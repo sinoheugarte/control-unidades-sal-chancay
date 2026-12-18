@@ -378,7 +378,7 @@ export async function vUsuarios(view, ctx) {
     ${tabla([
       { t: 'Empresa', f: (t) => `<strong>${esc(t.nombre_comercial || '')}</strong>` }, { t: 'Razón social', k: 'razon_social' }, { t: 'RUC', k: 'ruc' },
       { t: 'Correos', f: (t) => (t.emails ? esc(t.emails) : '<span class="muted">sin correo registrado</span>') },
-      { t: '', f: (t) => `<button class="btn sm primary" data-acceso="${t.id}">Dar acceso</button>` },
+      { t: '', f: (t) => `<div class="btns" style="flex-wrap:nowrap"><button class="btn sm" data-editar-t="${t.id}">Editar</button><button class="btn sm primary" data-acceso="${t.id}">Dar acceso</button></div>` },
     ], sinAcceso)}` : ''}
     <p class="muted small" style="margin-top:12px">Requisito: el correo del transportista debe poder iniciar sesión en el Microsoft 365 de la empresa (usuario invitado/guest).
     Si TI aún no lo ha invitado, la app igual publica sus datos y le envía la invitación de SharePoint; avísele a TI para habilitar su ingreso.</p></div>
@@ -405,6 +405,13 @@ export async function vUsuarios(view, ctx) {
     onSubmit: async (d) => { resultado(await api('/usuarios', { method: 'POST', body: d })); ctx.rerender(); } });
   $('#b-new-t').onclick = () => registrarTransportistaModal(ctx.rerender);
   view.addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-editar-t]');
+    if (ed) {
+      const t = transp.find((x) => x.id === Number(ed.dataset.editarT));
+      // Misma ventana de edición del módulo Transportistas (se carga aparte para no crear una dependencia circular)
+      if (t) import('./views-control.js?v=__V__').then((m) => m.transpModal(t, ctx.rerender));
+      return;
+    }
     const b = e.target.closest('[data-acceso]'); if (!b) return;
     const t = transp.find((x) => x.id === Number(b.dataset.acceso));
     if (t) registrarTransportistaModal(ctx.rerender, { empresa: t });

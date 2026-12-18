@@ -431,7 +431,8 @@ export async function vTransportistas(view, ctx) {
   $('#b-all-pdf')?.addEventListener('click', () => descargar(`/api/operaciones/${state.opId}/exportar/transportistas-pdf`));
 }
 
-function transpModal(t, done) {
+/** Editar / crear una empresa del maestro (también se usa desde Usuarios). */
+export function transpModal(t, done) {
   const nuevo = !t; t = t || {};
   const dlg = modal({
     title: nuevo ? 'Nuevo transportista' : t.nombre_comercial,
