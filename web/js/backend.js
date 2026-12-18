@@ -1290,8 +1290,11 @@ async function publicarPortalOp(D, soloEmail = null) {
 /** Crea/actualiza la carpeta del usuario, publica sus datos y le da acceso de lectura. */
 /** Correo de bienvenida al portal (desde el Outlook del administrador): procedimiento para ingresar, validar y descargar
  *  sus viajes, el enlace de la app y la infografía (img/infografia-portal.jpg) dentro del correo. */
+// Dirección pública de la app para los correos (la de GitHub Pages); se usa la actual sólo si también es pública (https)
+const URL_APP_PUBLICA = 'https://sinoheugarte.github.io/control-unidades-sal-chancay/';
+const urlApp = () => { const u = G.appUrl(); return /^https:\/\//.test(u) && !/localhost|127\.0\.0\.1/.test(u) ? u : URL_APP_PUBLICA; };
 async function enviarProcedimiento(email, t) {
-  const url = G.appUrl();
+  const url = urlApp();
   const buf = new Uint8Array(await (await fetch('img/infografia-portal.jpg')).arrayBuffer());
   let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   const paso = (n, tit, txt) => `<tr><td style="vertical-align:top;padding:6px 12px 6px 0"><div style="width:30px;height:30px;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;text-align:center;line-height:30px">${n}</div></td>
@@ -1340,7 +1343,7 @@ async function activarPortal(email, { invitar } = {}) {
   let aviso = null, errorInv = null;
   try {
     await G.compartirCarpeta(dir, email, `Pacífico Despachos le dio acceso al portal de transportistas de Control de Unidades (${t.nombre_comercial}). `
-      + `Para ingresar: 1) acepte esta invitación; 2) abra ${G.appUrl()} y pulse "Iniciar sesión con Microsoft" con este mismo correo; `
+      + `Para ingresar: 1) acepte esta invitación; 2) abra ${urlApp()} y pulse "Iniciar sesión con Microsoft" con este mismo correo; `
       + '3) en "Mis viajes" elija la operación, revise sus viajes, descárguelos en Excel o PDF y confirme el reporte. Le enviamos además un correo con el procedimiento.', { invitar });
   } catch (e) { errorInv = e.message; aviso = `Los datos se publicaron, pero no se pudo dar el permiso en SharePoint: ${e.message}. Compártale la carpeta "${G.getCfg().carpeta}/${dir}" (sólo lectura) manualmente.`; }
   // Además de la invitación de SharePoint (sólo texto), el correo con el procedimiento, el enlace y la infografía
