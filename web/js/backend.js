@@ -155,6 +155,15 @@ export async function iniciarSesion() {
     if (!perfil && /^#\/?ver\b/.test(location.hash)) { yo = { id: u.email, usuario: u.email, nombre: u.nombre, email: u.email, rol: 'invitado' }; return yo; }
     if (!perfil) throw err(e.status || 403, 'Su cuenta no tiene acceso a Control de Unidades. Contacte al administrador.');
   }
+  // SharePoint responde "no existe" también cuando el usuario NO TIENE PERMISO (transportistas, invitados): si no se
+  // pudo leer el índice, no es una instalación nueva. Sólo quien ve la carpeta de la app puede arrancarla como admin.
+  if (I && !cache.get(fis(INDICE))?.etag && !cache.get(RAIZ)?.etag) {
+    if (perfil || !(await G.veCarpetaApp())) I = null;
+  }
+  if (!I && !perfil) {
+    if (/^#\/?ver\b/.test(location.hash)) { yo = { id: u.email, usuario: u.email, nombre: u.nombre, email: u.email, rol: 'invitado' }; return yo; }
+    throw err(403, `Su cuenta (${u.email}) no tiene acceso a Control de Unidades. Si es transportista, verifique que ingresó con el mismo correo de la invitación o pida a Pacífico Despachos que le dé acceso.`);
+  }
   if (perfil && (!I || (I.usuarios || []).some((x) => x.email === u.email && x.rol === 'transportista'))) {
     if (perfil.activo === false) throw err(403, 'Su usuario está desactivado. Contacte a Pacífico Despachos.');
     // Sedes en las que tiene acceso (perfil.sedes); los perfiles antiguos sólo tienen una

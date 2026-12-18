@@ -161,8 +161,16 @@ async function g(path, { method = 'GET', headers = {}, body, raw = false, signal
 }
 
 export async function yo() {
-  const me = await g('me?$select=displayName,mail,userPrincipalName');
-  return { nombre: me.displayName, email: (me.mail || me.userPrincipalName || '').toLowerCase() };
+  const me = await g('me?$select=displayName,mail,otherMails,userPrincipalName');
+  // Invitados (guest): a veces Microsoft no da el correo, sólo "nombre_dominio.com#EXT#@empresa.onmicrosoft.com"
+  const ext = /^(.+)#EXT#@/i.exec(me.userPrincipalName || '');
+  const deExt = ext ? ext[1].replace(/_([^_]+)$/, '@$1') : null;
+  const email = me.mail || (me.otherMails || []).find((x) => x.includes('@')) || deExt || me.userPrincipalName || '';
+  return { nombre: me.displayName, email: email.toLowerCase(), invitado: !!ext };
+}
+/** ¿El usuario puede ver la carpeta de la app en SharePoint? (los transportistas e invitados no) */
+export async function veCarpetaApp() {
+  try { const r = await g((await rutaItem('')).replace(/\/$/, '').replace(/:\/?$/, ''), { raw: true }); return r.ok; } catch { return false; }
 }
 
 /* ------------- archivos JSON en la biblioteca de documentos del sitio ------------- */
