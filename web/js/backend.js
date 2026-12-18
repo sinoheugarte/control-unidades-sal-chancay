@@ -1232,7 +1232,8 @@ function portalDir(email) { return `Portal/${String(email).toLowerCase()}`; }
 const publicado = new Map(); // archivo -> JSON publicado en esta sesión (evita reescrituras)
 
 const CAMPOS_OP_PORTAL = ['id', 'nave', 'orden', 'cliente', 'producto', 'dam', 'referencia', 'fecha_inicio', 'punto_salida', 'punto_llegada', 'empresa', 'coordinador', 'jefe_transporte', 'estado', 'eta'];
-const CAMPOS_VIAJE_PORTAL = ['nro', 'fecha_despacho', 'jornada_despacho', 'transportista_nombre', 'placa', 'guia', 'peso_origen', 'ticket', 'peso_destino_calc', 'status', 'vuelta'];
+// Pisco usa el día y la jornada de recepción en el puerto (no hay despacho registrado)
+const CAMPOS_VIAJE_PORTAL = ['nro', 'fecha_despacho', 'jornada_despacho', 'fecha_recepcion', 'jornada_recepcion', 'transportista_nombre', 'placa', 'guia', 'peso_origen', 'ticket', 'peso_destino_calc', 'status', 'vuelta'];
 
 function vistaTransportista(D, I, tid) {
   const op = D.operacion;
