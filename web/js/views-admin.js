@@ -243,7 +243,7 @@ export async function enviarLista(e, despues) {
  * Un solo formulario para registrar la empresa de transporte con todos sus datos y, en el mismo paso,
  * su usuario de acceso al portal. Si el RUC o la razón social ya existen, se completa ese registro.
  */
-export async function registrarTransportistaModal(done, { acceso = true } = {}) {
+export async function registrarTransportistaModal(done, { acceso = true, empresa = null } = {}) {
   const maestro = await api('/transportistas');
   const conAcceso = acceso && esAdmin();
   const dlg = modal({
@@ -311,6 +311,8 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
   const buscarRuc = () => { const r = f.ruc.value.trim(); if (!/^\d{11}$/.test(r)) return completar(null);
     completar(maestro.find((x) => x.ruc === r) || habitualesDe(sede().id).find((x) => x.ruc === r), true); };
   f.ruc.addEventListener('input', buscarRuc); f.ruc.addEventListener('change', buscarRuc);
+  // "Dar acceso" desde Usuarios: la empresa ya viene elegida
+  if (empresa) { const t = maestro.find((x) => x.id === empresa.id) || empresa; if (t.ruc) f.ruc.value = t.ruc; completar(t, !!t.ruc); setTimeout(() => (f.acceso_email || f.ruc).focus(), 50); }
   f.razon_social.addEventListener('change', () => {
     const n = f.razon_social.value.trim().toUpperCase();
     const t = n && maestro.find((x) => String(x.razon_social || '').trim().toUpperCase() === n);
@@ -350,6 +352,8 @@ export async function vUsuarios(view, ctx) {
   const empSel = (id) => `<label class="full" data-emp>Empresa de transporte *<select name="transportista_id"><option value="">— Seleccione —</option>${transp.map((t) => `<option value="${t.id}" ${t.id === id ? 'selected' : ''}>${esc(t.razon_social)} (${esc(t.nombre_comercial)})</option>`).join('')}</select></label>`;
   const internos = usuarios.filter((u) => u.rol !== 'transportista');
   const portal = usuarios.filter((u) => u.rol === 'transportista');
+  const conAccesoIds = new Set(portal.map((u) => u.transportista_id));
+  const sinAcceso = transp.filter((t) => !conAccesoIds.has(t.id)).sort((a, b) => String(a.nombre_comercial).localeCompare(String(b.nombre_comercial)));
   const cols = (conEmpresa) => [
     { t: 'Correo', f: (u) => `<strong>${esc(u.email)}</strong>` }, { t: 'Nombre', k: 'nombre' },
     ...(conEmpresa ? [{ t: 'Empresa de transporte', f: (u) => esc(nombreT(u.transportista_id)) }] : [{ t: 'Rol', k: 'rol' }]),
@@ -368,7 +372,14 @@ export async function vUsuarios(view, ctx) {
       <p class="muted small" style="margin:4px 0 0">Sólo ven y descargan los viajes y unidades de <strong>su</strong> empresa. La app les publica sus datos en una carpeta propia de SharePoint
       con permiso de sólo lectura (no tienen acceso a la información de otros transportistas). Se actualiza sola cada vez que se registran o importan viajes.</p></div>
       <div class="btns"><button class="btn" id="b-repub">Republicar portal</button><button class="btn" id="b-hab">Registrar transportistas habituales</button><button class="btn primary" id="b-new-t">+ Registrar transportista</button></div></div>
-    ${tabla(cols(true), portal, { empty: 'Sin usuarios transportistas' })}
+    ${tabla(cols(true), portal, { empty: 'Aún no hay transportistas con acceso al portal. Use "Dar acceso" en la lista de abajo o "+ Registrar transportista".' })}
+    ${sinAcceso.length ? `<h3 style="margin:18px 0 4px">Empresas sin acceso al portal (${sinAcceso.length})</h3>
+    <p class="muted small" style="margin:0 0 8px">Registradas en el maestro de transportistas, pero todavía sin usuario. Pulse <strong>Dar acceso</strong>: se cargan sus datos y el correo de la empresa.</p>
+    ${tabla([
+      { t: 'Empresa', f: (t) => `<strong>${esc(t.nombre_comercial || '')}</strong>` }, { t: 'Razón social', k: 'razon_social' }, { t: 'RUC', k: 'ruc' },
+      { t: 'Correos', f: (t) => (t.emails ? esc(t.emails) : '<span class="muted">sin correo registrado</span>') },
+      { t: '', f: (t) => `<button class="btn sm primary" data-acceso="${t.id}">Dar acceso</button>` },
+    ], sinAcceso)}` : ''}
     <p class="muted small" style="margin-top:12px">Requisito: el correo del transportista debe poder iniciar sesión en el Microsoft 365 de la empresa (usuario invitado/guest).
     Si TI aún no lo ha invitado, la app igual publica sus datos y le envía la invitación de SharePoint; avísele a TI para habilitar su ingreso.</p></div>
 
@@ -393,6 +404,11 @@ export async function vUsuarios(view, ctx) {
   $('#b-new').onclick = () => modal({ title: 'Agregar usuario', body: formUsuario({}, false), onOpen: alAbrir,
     onSubmit: async (d) => { resultado(await api('/usuarios', { method: 'POST', body: d })); ctx.rerender(); } });
   $('#b-new-t').onclick = () => registrarTransportistaModal(ctx.rerender);
+  view.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-acceso]'); if (!b) return;
+    const t = transp.find((x) => x.id === Number(b.dataset.acceso));
+    if (t) registrarTransportistaModal(ctx.rerender, { empresa: t });
+  });
   $('#b-hab')?.addEventListener('click', () => registrarHabituales(ctx.rerender));
   $('#b-repub').onclick = async (e) => {
     e.target.disabled = true;
