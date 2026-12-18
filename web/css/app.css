@@ -753,7 +753,7 @@ dialog.dlg-viaje .dh [data-close] { width: 40px; height: 40px; font-size: 18px; 
 }
 /* Pantallas medianas (laptops): la barra superior en una sola línea; los botones secundarios sólo con ícono
    (el usuario y Salir siempre visibles) */
-@media (max-width: 1599px) {
+@media (min-width: 861px) and (max-width: 1599px) {
   .top { flex-wrap: nowrap; gap: 8px; }
   .top h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .top .fx .who, .top .b-instalar .who, .top #b-actualizar .who { display: none; }
