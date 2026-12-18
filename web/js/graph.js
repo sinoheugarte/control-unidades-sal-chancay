@@ -473,7 +473,7 @@ export async function enviarCorreo({ para, cc = [], asunto, html, adjuntos = [] 
     r = await g('me/sendMail', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, raw: true, signal: ctl.signal,
     body: JSON.stringify({ message: { subject: asunto, body: { contentType: 'HTML', content: html }, toRecipients: dir(para), ccRecipients: dir(cc),
-      ...(adjuntos.length ? { attachments: adjuntos.map((x) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: x.nombre, contentType: x.tipo, contentBytes: x.base64 })) } : {}) }, saveToSentItems: true }),
+      ...(adjuntos.length ? { attachments: adjuntos.map((x) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: x.nombre, contentType: x.tipo, contentBytes: x.base64, ...(x.inline ? { isInline: true, contentId: x.inline } : {}) })) } : {}) }, saveToSentItems: true }),
     });
   } catch (e) {
     if (e?.name === 'AbortError') throw new Error('el envío tardó demasiado (conexión lenta)');

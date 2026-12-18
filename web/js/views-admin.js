@@ -406,7 +406,9 @@ export async function vUsuarios(view, ctx) {
     // Correo de invitación de SharePoint al portal: cuándo se envió, si falló, o (usuarios antiguos) si ya tiene permiso
     ...(conEmpresa ? [{ t: 'Invitación al portal', f: (u) => {
       const i = u.invitacion;
-      if (i?.ok && i.en) return `<span class="pill ok" title="Enviada por ${esc(i.por || '')}">✉ Enviada</span> <span class="small muted">${fechaHora(i.en)}</span>${i.error ? `<div class="small" style="color:var(--bad)">Último reenvío falló: ${esc(i.error)}</div>` : ''}`;
+      if (i?.ok && i.en) return `<span class="pill ok" title="Enviada por ${esc(i.por || '')}">✉ Enviada</span> <span class="small muted">${fechaHora(i.en)}</span>`
+        + (i.procedimiento ? '<div class="small muted">con el procedimiento y la infografía</div>' : i.procedimiento === false ? `<div class="small" style="color:var(--warn)">Sin el correo del procedimiento: ${esc(i.error_procedimiento || '')}</div>` : '')
+        + (i.error ? `<div class="small" style="color:var(--bad)">Último reenvío falló: ${esc(i.error)}</div>` : '');
       if (i?.ok && i.previa) return '<span class="pill ok">✉ Enviada</span> <span class="small muted">al darle acceso</span>';
       if (i && !i.ok) return `<span class="pill bad" title="${esc(i.error || '')}">No enviada</span> <span class="small" style="color:var(--bad)">${esc(String(i.error || '').slice(0, 80))}</span>`;
       return `<span class="small muted" data-perm="${esc(u.email)}">Verificando en SharePoint…</span>`;
@@ -468,7 +470,7 @@ export async function vUsuarios(view, ctx) {
   view.addEventListener('click', async (e) => {
     const ri = e.target.closest('[data-reinv]');
     if (ri) {
-      if (!(await confirmar(`¿Reenviar el correo de invitación del portal a ${ri.dataset.reinv}?`))) return;
+      if (!(await confirmar(`¿Reenviar a ${ri.dataset.reinv} la invitación del portal y el correo con el procedimiento, el enlace de la app y la infografía?`))) return;
       ri.disabled = true; ri.textContent = 'Enviando…';
       try { const r = await api(`/usuarios/${encodeURIComponent(ri.dataset.reinv)}/invitacion`, { method: 'POST' }); if (r?.aviso) toast(r.aviso, true); else toast(`Invitación reenviada a ${ri.dataset.reinv}`); ctx.rerender(); }
       catch (err) { toast(err.message, true); ri.disabled = false; ri.textContent = 'Reenviar invitación'; }

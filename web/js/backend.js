@@ -1288,6 +1288,33 @@ async function publicarPortalOp(D, soloEmail = null) {
   }
 }
 /** Crea/actualiza la carpeta del usuario, publica sus datos y le da acceso de lectura. */
+/** Correo de bienvenida al portal (desde el Outlook del administrador): procedimiento para ingresar, validar y descargar
+ *  sus viajes, el enlace de la app y la infografía (img/infografia-portal.jpg) dentro del correo. */
+async function enviarProcedimiento(email, t) {
+  const url = G.appUrl();
+  const buf = new Uint8Array(await (await fetch('img/infografia-portal.jpg')).arrayBuffer());
+  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const paso = (n, tit, txt) => `<tr><td style="vertical-align:top;padding:6px 12px 6px 0"><div style="width:30px;height:30px;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;text-align:center;line-height:30px">${n}</div></td>
+    <td style="padding:6px 0"><b style="color:#0f1b2d">${tit}</b><br><span style="color:#475569">${txt}</span></td></tr>`;
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;color:#17212f;font-size:14px;line-height:1.5;max-width:640px">
+    <p>Estimados <b>${escH(t.nombre_comercial || t.razon_social)}</b>:</p>
+    <p>Pacífico Despachos S.A.C. les dio acceso al <b>portal de transportistas de Control de Unidades</b>. Allí podrán revisar los viajes de su empresa en cada operación de acopio de sal, <b>descargarlos en Excel o PDF</b> y <b>confirmar (validar) el reporte</b>.</p>
+    <p style="margin:18px 0"><a href="${escH(url)}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:9px">Ingresar a la app</a></p>
+    <table style="border-collapse:collapse;margin:6px 0 10px">
+      ${paso(1, 'Acepte la invitación', 'Recibirán también un correo de Microsoft SharePoint con la invitación: ábralo y acéptela (si no lo ve, revise la carpeta de correo no deseado).')}
+      ${paso(2, 'Inicie sesión', `Abra <a href="${escH(url)}">${escH(url)}</a> y pulse <b>“Iniciar sesión con Microsoft”</b> con este mismo correo: <b>${escH(email)}</b>.`)}
+      ${paso(3, 'Elija la operación', 'En <b>“Mis viajes”</b> seleccione la nave y la orden; verá el resumen de viajes, toneladas recibidas y unidades.')}
+      ${paso(4, 'Revise y descargue', 'Compare cada viaje (día, placa, guía, ticket y peso) con sus registros. Use <b>Descargar Excel</b> o <b>Descargar PDF</b> para guardarlo.')}
+      ${paso(5, 'Confirme el reporte', 'Si todo está conforme, pulse <b>“Confirmar reporte”</b> (puede dejar una observación). Si encuentra una diferencia, no confirme todavía y comuníquese con su coordinador de Pacífico Despachos.')}
+    </table>
+    <p style="color:#475569">En <b>“Mis unidades”</b> también pueden ver y descargar la lista de unidades y conductores de su empresa registrados en la operación.</p>
+    <p><img src="cid:infografia-portal" alt="Cómo validar sus viajes en la app" width="600" style="max-width:100%;border-radius:12px;border:1px solid #dbe3ee"></p>
+    <p style="color:#5b6b80;font-size:12px">Pacífico Despachos S.A.C. · Control de Unidades · ${escH(yo?.nombre || '')}</p></div>`;
+  await G.asegurarPermisoCorreo();
+  await G.enviarCorreo({ para: [email], asunto: `Acceso al portal de transportistas · Pacífico Despachos (${t.nombre_comercial || t.razon_social})`, html,
+    adjuntos: [{ nombre: 'Como-validar-sus-viajes.jpg', tipo: 'image/jpeg', base64: btoa(bin), inline: 'infografia-portal' }] });
+}
+
 /** Publica los datos del portal y da el permiso en SharePoint. El correo de invitación se envía sólo la primera vez
  *  (o si la anterior falló), o cuando se pide "Reenviar invitación"; al editar o republicar ya no se reenvía.
  *  Queda registrado en el usuario: invitacion = { en, ok, error, por }. */
@@ -1312,14 +1339,21 @@ async function activarPortal(email, { invitar } = {}) {
   }
   let aviso = null, errorInv = null;
   try {
-    await G.compartirCarpeta(dir, email, `Pacífico Despachos le dio acceso al portal de transportistas de Control de Unidades (${t.nombre_comercial}). Ingrese en ${G.appUrl()}`, { invitar });
+    await G.compartirCarpeta(dir, email, `Pacífico Despachos le dio acceso al portal de transportistas de Control de Unidades (${t.nombre_comercial}). `
+      + `Para ingresar: 1) acepte esta invitación; 2) abra ${G.appUrl()} y pulse "Iniciar sesión con Microsoft" con este mismo correo; `
+      + '3) en "Mis viajes" elija la operación, revise sus viajes, descárguelos en Excel o PDF y confirme el reporte. Le enviamos además un correo con el procedimiento.', { invitar });
   } catch (e) { errorInv = e.message; aviso = `Los datos se publicaron, pero no se pudo dar el permiso en SharePoint: ${e.message}. Compártale la carpeta "${G.getCfg().carpeta}/${dir}" (sólo lectura) manualmente.`; }
+  // Además de la invitación de SharePoint (sólo texto), el correo con el procedimiento, el enlace y la infografía
+  let errorProc = null;
+  if (invitar && !errorInv) {
+    try { await enviarProcedimiento(email, t); } catch (e) { errorProc = e.message; aviso = (aviso ? `${aviso} ` : '') + `Se dio el acceso, pero no se pudo enviar el correo con el procedimiento: ${e.message}. Use "Reenviar invitación" desde la PC.`; }
+  }
   if (invitar || errorInv || previa) {
     try {
       await mutar(INDICE, (I2) => {
         const x = (I2.usuarios || []).find((y) => y.email === email); if (!x) return;
         if (previa && !errorInv) x.invitacion = { ok: true, en: null, previa: true };
-        else if (!errorInv) x.invitacion = { ok: true, en: ahora(), por: yo?.email || null };
+        else if (!errorInv) x.invitacion = { ok: true, en: ahora(), por: yo?.email || null, procedimiento: !errorProc, ...(errorProc ? { error_procedimiento: errorProc } : {}) };
         else x.invitacion = { ...(x.invitacion || { ok: false }), error: errorInv, error_en: ahora() }; // si ya se envió antes, sigue como enviada
       });
     } catch (e) { console.warn('registro invitación', e.message); }
