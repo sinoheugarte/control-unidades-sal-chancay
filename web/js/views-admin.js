@@ -426,7 +426,7 @@ export async function vUsuarios(view, ctx) {
     <div class="card"><div class="card-h"><div><h2>Usuarios transportistas (portal)</h2>
       <p class="muted small" style="margin:4px 0 0">Sólo ven y descargan los viajes y unidades de <strong>su</strong> empresa. La app les publica sus datos en una carpeta propia de SharePoint
       con permiso de sólo lectura (no tienen acceso a la información de otros transportistas). Se actualiza sola cada vez que se registran o importan viajes.</p></div>
-      <div class="btns"><button class="btn" id="b-repub">Republicar portal</button><button class="btn" id="b-hab">Registrar transportistas habituales</button><button class="btn primary" id="b-new-t">+ Registrar transportista</button></div></div>
+      <div class="btns">${portal.some((u) => u.activo !== false) ? '<button class="btn" id="b-reinv-todos" title="Enviar a todos los usuarios activos la invitación y el correo con el procedimiento">Reenviar invitación a todos</button>' : ''}<button class="btn" id="b-repub">Republicar portal</button><button class="btn" id="b-hab">Registrar transportistas habituales</button><button class="btn primary" id="b-new-t">+ Registrar transportista</button></div></div>
     ${tabla(cols(true), portal, { empty: 'Aún no hay transportistas con acceso al portal. Use "Dar acceso" en la lista de abajo o "+ Registrar transportista".' })}
     ${sinAcceso.length ? `<h3 style="margin:18px 0 4px">Empresas sin acceso al portal (${sinAcceso.length})</h3>
     <p class="muted small" style="margin:0 0 8px">Registradas en el maestro de transportistas, pero todavía sin usuario. Pulse <strong>Dar acceso</strong>: se cargan sus datos y el correo de la empresa.</p>
@@ -488,6 +488,21 @@ export async function vUsuarios(view, ctx) {
     if (t) registrarTransportistaModal(ctx.rerender, { empresa: t });
   });
   $('#b-hab')?.addEventListener('click', () => registrarHabituales(ctx.rerender));
+  // Reenvío masivo: uno por uno (cada uno es un correo desde su Outlook), mostrando el avance en el botón
+  $('#b-reinv-todos')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    const activos = portal.filter((u) => u.activo !== false);
+    if (!(await confirmar(`¿Reenviar a los ${activos.length} transportistas activos la invitación del portal y el correo con el procedimiento, el enlace de la app y la infografía?`))) return;
+    b.disabled = true;
+    const fallos = [];
+    for (const [i, u] of activos.entries()) {
+      b.textContent = `Enviando ${i + 1} de ${activos.length}…`;
+      try { const r = await api(`/usuarios/${encodeURIComponent(u.email)}/invitacion`, { method: 'POST' }); if (r?.aviso) fallos.push(`${u.email}: ${r.aviso}`); }
+      catch (err) { fallos.push(`${u.email}: ${err.message}`); }
+    }
+    toast(fallos.length ? `Enviado a ${activos.length - fallos.length} de ${activos.length}. Con problema: ${fallos.join(' · ')}` : `Invitación y procedimiento enviados a los ${activos.length} transportistas`, !!fallos.length);
+    ctx.rerender();
+  });
   $('#b-repub').onclick = async (e) => {
     e.target.disabled = true;
     try {
