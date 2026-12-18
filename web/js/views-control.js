@@ -445,7 +445,7 @@ export async function transpModal(t, done) {
       <label class="check full"><input type="checkbox" name="con_acceso"> Dar acceso al portal (sólo verá y descargará los viajes y unidades de esta empresa)</label>
       <label>Correo de acceso<input name="acceso_email" type="email" list="dl-correos-t" value="${esc(correosT[0] || '')}" autocomplete="off" disabled>
         <datalist id="dl-correos-t">${correosT.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
-      <label>Nombre del usuario<input name="acceso_nombre" value="${esc(t.contacto || '')}" disabled></label>`;
+      <label>Nombre del usuario<input name="acceso_nombre" value="${esc(t.nombre_comercial || '')}" disabled></label>`;
   const dlg = modal({
     title: nuevo ? 'Nuevo transportista' : t.nombre_comercial,
     body: `<div class="form">
@@ -463,7 +463,7 @@ export async function transpModal(t, done) {
       if (nuevo) await api('/transportistas', { method: 'POST', body: emp });
       else await api(`/transportistas/${t.id}`, { method: 'PUT', body: emp });
       if (dar) {
-        const r = await api('/usuarios', { method: 'POST', body: { email: String(correo).trim().toLowerCase(), nombre: nombreU || emp.contacto, rol: 'transportista', transportista_id: t.id } });
+        const r = await api('/usuarios', { method: 'POST', body: { email: String(correo).trim().toLowerCase(), nombre: nombreU || emp.nombre_comercial, rol: 'transportista', transportista_id: t.id } });
         toast(r?.aviso || `Transportista guardado · acceso para ${correo}`, !!r?.aviso);
       } else toast('Transportista guardado');
       done();
@@ -478,7 +478,7 @@ export async function transpModal(t, done) {
       dlg.querySelector('#dl-correos-t').innerHTML = cs.map((c) => `<option value="${esc(c)}">`).join('');
       if (!f.acceso_email.value || !cs.includes(f.acceso_email.value)) f.acceso_email.value = cs[0] || '';
     });
-    f.contacto.addEventListener('input', () => { f.acceso_nombre.value = f.contacto.value; });
+    f.nombre_comercial.addEventListener('input', () => { f.acceso_nombre.value = f.nombre_comercial.value; });
   }
   $('#b-del', dlg)?.addEventListener('click', async () => {
     if (!(await confirmar(`¿Eliminar ${t.nombre_comercial}?`))) return;

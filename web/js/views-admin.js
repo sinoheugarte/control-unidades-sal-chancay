@@ -269,7 +269,7 @@ export async function registrarTransportistaModal(done, { acceso = true, empresa
       <div class="form">
         <label class="check full"><input type="checkbox" name="con_acceso" checked> Crear usuario con acceso (sólo verá y descargará los viajes y unidades de esta empresa)</label>
         <label>Correo de acceso<input name="acceso_email" type="email" list="dl-correos" placeholder="usuario@empresa.com" autocomplete="off"><datalist id="dl-correos"></datalist></label>
-        <label>Nombre del usuario<input name="acceso_nombre"></label>
+        <label>Nombre del usuario<input name="acceso_nombre" placeholder="Nombre comercial de la empresa"></label>
         <p class="full muted small" style="margin:0">Se le enviará la invitación de SharePoint a ese correo. Debe poder iniciar sesión en el Microsoft 365 de la empresa (usuario invitado).</p>
       </div>` : ''}`,
     onSubmit: async (d) => {
@@ -301,7 +301,7 @@ export async function registrarTransportistaModal(done, { acceso = true, empresa
     if (!porRuc && t.ruc) { f.ruc.value = t.ruc; }
     for (const k of ['razon_social', 'nombre_comercial', 'contacto', 'telefono', 'emails']) poner(k, t[k]);
     const correos = String(t.emails || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
-    poner('acceso_email', correos[0]); poner('acceso_nombre', t.contacto);
+    poner('acceso_email', correos[0]); poner('acceso_nombre', t.nombre_comercial);
     f.emails.dispatchEvent(new Event('input'));
     const enMaestro = maestro.includes(t);
     ex.textContent = enMaestro ? `✔ ${t.nombre_comercial || t.razon_social} ya está registrada: se cargaron sus datos; al guardar se actualiza sin duplicarla.`
@@ -325,7 +325,9 @@ export async function registrarTransportistaModal(done, { acceso = true, empresa
   if (f.con_acceso) {
     const ver = () => { f.acceso_email.disabled = f.acceso_nombre.disabled = !f.con_acceso.checked; };
     f.con_acceso.addEventListener('change', ver);
-    f.contacto.addEventListener('change', () => { if (!f.acceso_nombre.value) f.acceso_nombre.value = f.contacto.value; });
+    // El nombre del usuario es el nombre comercial de la empresa (sigue a ese campo mientras no se escriba otro)
+    const seguir = () => { if (!f.acceso_nombre.value || auto.has('acceso_nombre')) { f.acceso_nombre.value = f.nombre_comercial.value; auto.add('acceso_nombre'); } };
+    f.nombre_comercial.addEventListener('input', seguir); f.nombre_comercial.addEventListener('change', seguir);
   }
   return dlg;
 }
@@ -350,7 +352,7 @@ function editarAccesoModal(u, transp, done) {
       <div class="form">
         <label>Correo de acceso *<input name="acceso_email" type="email" required list="dl-correos-ed" value="${esc(u.email)}" autocomplete="off">
           <datalist id="dl-correos-ed">${correos.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
-        <label>Nombre del usuario<input name="acceso_nombre" value="${esc(u.nombre || '')}"></label>
+        <label>Nombre del usuario<input name="acceso_nombre" value="${esc(u.nombre && u.nombre !== u.email ? u.nombre : (t.nombre_comercial || ''))}"></label>
         <label class="check"><input type="checkbox" name="activo" ${u.activo !== false ? 'checked' : ''}> Activo</label>
         <p class="full muted small" style="margin:0">Si cambia el correo de acceso, se envía la invitación de SharePoint al nuevo correo y el anterior pierde el acceso.</p>
       </div>`,

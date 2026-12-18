@@ -581,7 +581,7 @@ ruta('POST', '/transportistas/registrar', async (p, b) => {
       const u = I.usuarios.find((x) => x.email === acceso);
       if (u && u.rol !== 'transportista') throw err(409, `${acceso} ya es un usuario interno (${u.rol})`);
       if (u) Object.assign(u, { transportista_id: info.t.id, activo: true, nombre: S(b.acceso_nombre) || u.nombre });
-      else I.usuarios.push({ email: acceso, nombre: S(b.acceso_nombre) || info.t.contacto || acceso, rol: 'transportista', sede: sede().id, transportista_id: info.t.id, activo: true });
+      else I.usuarios.push({ email: acceso, nombre: S(b.acceso_nombre) || info.t.nombre_comercial || acceso, rol: 'transportista', sede: sede().id, transportista_id: info.t.id, activo: true });
     }
   });
   // Los viajes que quedaron sin empresa se completan con la LISTA de cada operación
