@@ -330,6 +330,49 @@ export async function registrarTransportistaModal(done, { acceso = true, empresa
   return dlg;
 }
 
+/** Editar un usuario del portal con los mismos datos del registro: la empresa (maestro de transportistas),
+ *  el correo de acceso (se puede cambiar: se da acceso al nuevo y se quita al anterior), el nombre y si está activo. */
+function editarAccesoModal(u, transp, done) {
+  const t = transp.find((x) => x.id === u.transportista_id) || {};
+  const correos = String(t.emails || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+  modal({
+    title: `Editar acceso · ${t.nombre_comercial || u.email}`, wide: true, submitText: 'Guardar',
+    body: `<h3 style="margin:0 0 8px">Empresa</h3>
+      <div class="form">
+        <label>RUC<input name="ruc" maxlength="11" inputmode="numeric" pattern="\\d{11}" value="${esc(t.ruc || '')}"></label>
+        <label class="full">Razón social *<input name="razon_social" required value="${esc(t.razon_social || '')}"></label>
+        <label>Nombre comercial *<input name="nombre_comercial" required value="${esc(t.nombre_comercial || '')}"></label>
+        <label>Contacto<input name="contacto" value="${esc(t.contacto || '')}"></label>
+        <label>Teléfono<input name="telefono" inputmode="tel" value="${esc(t.telefono || '')}"></label>
+        <label class="full">Correos de la empresa (separados por coma)<input name="emails" value="${esc(t.emails || '')}"></label>
+      </div>
+      <h3 style="margin:16px 0 8px">Acceso al portal de transportistas</h3>
+      <div class="form">
+        <label>Correo de acceso *<input name="acceso_email" type="email" required list="dl-correos-ed" value="${esc(u.email)}" autocomplete="off">
+          <datalist id="dl-correos-ed">${correos.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+        <label>Nombre del usuario<input name="acceso_nombre" value="${esc(u.nombre || '')}"></label>
+        <label class="check"><input type="checkbox" name="activo" ${u.activo !== false ? 'checked' : ''}> Activo</label>
+        <p class="full muted small" style="margin:0">Si cambia el correo de acceso, se envía la invitación de SharePoint al nuevo correo y el anterior pierde el acceso.</p>
+      </div>`,
+    onSubmit: async (d) => {
+      if (d.ruc && !/^\d{11}$/.test(d.ruc)) throw new Error('El RUC debe tener 11 dígitos');
+      const nuevo = String(d.acceso_email || '').trim().toLowerCase();
+      if (!nuevo.includes('@')) throw new Error('Ingrese el correo de acceso');
+      if (t.id) await api(`/transportistas/${t.id}`, { method: 'PUT', body: { ruc: d.ruc, razon_social: d.razon_social, nombre_comercial: d.nombre_comercial, contacto: d.contacto, telefono: d.telefono, emails: d.emails } });
+      let r;
+      if (nuevo !== u.email) {
+        r = await api('/usuarios', { method: 'POST', body: { email: nuevo, nombre: d.acceso_nombre, rol: 'transportista', transportista_id: u.transportista_id } });
+        await api(`/usuarios/${encodeURIComponent(u.email)}`, { method: 'DELETE' });
+        if (!d.activo) await api(`/usuarios/${encodeURIComponent(nuevo)}`, { method: 'PUT', body: { nombre: d.acceso_nombre, rol: 'transportista', transportista_id: u.transportista_id, activo: false } });
+      } else {
+        r = await api(`/usuarios/${encodeURIComponent(u.email)}`, { method: 'PUT', body: { nombre: d.acceso_nombre, rol: 'transportista', transportista_id: u.transportista_id, activo: !!d.activo } });
+      }
+      if (r?.aviso) toast(r.aviso, true); else toast(nuevo !== u.email ? `Acceso cambiado a ${nuevo}` : 'Datos guardados');
+      done?.();
+    },
+  });
+}
+
 /** Registra de una vez los transportistas habituales (RUC, razón social y nombre comercial). */
 export async function registrarHabituales(done) {
   const lista = habitualesDe(sede().id), conU = lista.some((t) => t.unidades > 0);
@@ -387,7 +430,7 @@ export async function vUsuarios(view, ctx) {
     sólo quien tenga permiso de edición en el sitio puede guardar cambios.</p>`;
 
   const formUsuario = (u = {}, transportista = false) => `<div class="form">
-      ${u.email ? '' : '<label class="full">Correo *<input name="email" type="email" required autocomplete="off" placeholder="nombre@empresa.com"></label>'}
+      ${u.email ? `<label class="full">Correo<input value="${esc(u.email)}" readonly></label>` : '<label class="full">Correo *<input name="email" type="email" required autocomplete="off" placeholder="nombre@empresa.com"></label>'}
       <label>Nombre<input name="nombre" value="${esc(u.nombre || '')}"></label>
       ${transportista ? '<input type="hidden" name="rol" value="transportista">' : `<label>Rol${rolSel(u.rol || 'operador')}</label>`}
       ${empSel(u.transportista_id)}
@@ -438,6 +481,7 @@ export async function vUsuarios(view, ctx) {
     const email = e.target.closest('[data-u]')?.dataset.u;
     if (!email) return;
     const u = usuarios.find((x) => x.email === email);
+    if (u.rol === 'transportista') return editarAccesoModal(u, transp, ctx.rerender);
     modal({
       title: `Editar ${u.email}`, body: formUsuario(u, u.rol === 'transportista'), onOpen: alAbrir,
       onSubmit: async (d) => { resultado(await api(`/usuarios/${encodeURIComponent(u.email)}`, { method: 'PUT', body: d })); ctx.rerender(); },
