@@ -257,7 +257,9 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
       <h3 style="margin:6px 0 8px">Empresa</h3>
       <div class="form">
         <label>RUC<input name="ruc" list="dl-ruc" maxlength="11" inputmode="numeric" pattern="\\d{11}" placeholder="11 dígitos" autocomplete="off"></label>
-        <label class="full">Razón social *<input name="razon_social" required></label>
+        <label class="full">Razón social *<input name="razon_social" required list="dl-razon" autocomplete="off">
+          <datalist id="dl-razon">${maestro.map((t) => `<option value="${esc(t.razon_social)}">${esc(t.nombre_comercial || '')}${t.ruc ? ` · RUC ${esc(t.ruc)}` : ''}</option>`).join('')}</datalist></label>
+        <p class="full small" id="reg-existe" style="margin:-4px 0 0;color:var(--ok);display:none"></p>
         <label>Nombre comercial<input name="nombre_comercial" placeholder="Se genera si lo deja vacío"></label>
         <label>Contacto<input name="contacto"></label>
         <label>Teléfono<input name="telefono" inputmode="tel"></label>
@@ -281,12 +283,38 @@ export async function registrarTransportistaModal(done, { acceso = true } = {}) 
     },
   });
   const f = dlg.querySelector('form');
-  // Autocompletar con lo que ya se conoce de ese RUC (maestro o transportistas habituales)
-  f.ruc.addEventListener('change', () => {
-    const t = maestro.find((x) => x.ruc === f.ruc.value) || habitualesDe(sede().id).find((x) => x.ruc === f.ruc.value);
-    if (!t) return;
-    for (const k of ['razon_social', 'nombre_comercial', 'contacto', 'telefono', 'emails']) if (t[k] && !f[k].value) f[k].value = t[k];
+  // Autocompletar con lo que ya está registrado (edición en Transportistas) al elegir o escribir el RUC o la razón social:
+  // razón social, nombre comercial, contacto, teléfono y correos; y para el acceso, el primer correo y el contacto.
+  // Lo que el usuario escribió a mano no se pisa; lo que se completó solo se reemplaza si cambia de empresa.
+  const auto = new Set();
+  const marcarManual = (k) => f[k]?.addEventListener('input', (e) => { if (e.isTrusted) auto.delete(k); });
+  ['razon_social', 'nombre_comercial', 'contacto', 'telefono', 'emails', 'acceso_email', 'acceso_nombre'].forEach(marcarManual);
+  const poner = (k, v) => {
+    if (!f[k]) return;
+    if (!v) { if (auto.has(k)) { f[k].value = ''; auto.delete(k); } return; } // dato de la empresa anterior: se limpia
+    if (f[k].value && !auto.has(k) && f[k].value !== v) return;
+    f[k].value = v; auto.add(k);
+  };
+  const completar = (t, porRuc) => {
+    const ex = dlg.querySelector('#reg-existe');
+    if (!t) { ex.style.display = 'none'; return; }
+    if (!porRuc && t.ruc) { f.ruc.value = t.ruc; }
+    for (const k of ['razon_social', 'nombre_comercial', 'contacto', 'telefono', 'emails']) poner(k, t[k]);
+    const correos = String(t.emails || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+    poner('acceso_email', correos[0]); poner('acceso_nombre', t.contacto);
     f.emails.dispatchEvent(new Event('input'));
+    const enMaestro = maestro.includes(t);
+    ex.textContent = enMaestro ? `✔ ${t.nombre_comercial || t.razon_social} ya está registrada: se cargaron sus datos; al guardar se actualiza sin duplicarla.`
+      : '✔ Transportista habitual: se cargaron sus datos.';
+    ex.style.display = '';
+  };
+  const buscarRuc = () => { const r = f.ruc.value.trim(); if (!/^\d{11}$/.test(r)) return completar(null);
+    completar(maestro.find((x) => x.ruc === r) || habitualesDe(sede().id).find((x) => x.ruc === r), true); };
+  f.ruc.addEventListener('input', buscarRuc); f.ruc.addEventListener('change', buscarRuc);
+  f.razon_social.addEventListener('change', () => {
+    const n = f.razon_social.value.trim().toUpperCase();
+    const t = n && maestro.find((x) => String(x.razon_social || '').trim().toUpperCase() === n);
+    if (t) completar(t, false);
   });
   f.emails.addEventListener('input', () => {
     const dl = dlg.querySelector('#dl-correos');
