@@ -403,7 +403,15 @@ export async function vUsuarios(view, ctx) {
     { t: 'Correo', f: (u) => `<strong>${esc(u.email)}</strong>` }, { t: 'Nombre', k: 'nombre' },
     ...(conEmpresa ? [{ t: 'Empresa de transporte', f: (u) => esc(nombreT(u.transportista_id)) }] : [{ t: 'Rol', k: 'rol' }]),
     { t: 'Estado', f: (u) => (u.activo !== false ? '<span class="pill ok">Activo</span>' : '<span class="pill bad">Inactivo</span>') },
-    { t: '', f: (u) => `<div class="btns" style="flex-wrap:nowrap"><button class="btn sm" data-u="${esc(u.email)}">Editar</button>${u.email !== state.user.email ? `<button class="btn sm danger" data-del-u="${esc(u.email)}">Eliminar</button>` : ''}</div>` },
+    // Correo de invitación de SharePoint al portal: cuándo se envió, si falló, o (usuarios antiguos) si ya tiene permiso
+    ...(conEmpresa ? [{ t: 'Invitación al portal', f: (u) => {
+      const i = u.invitacion;
+      if (i?.ok && i.en) return `<span class="pill ok" title="Enviada por ${esc(i.por || '')}">✉ Enviada</span> <span class="small muted">${fechaHora(i.en)}</span>${i.error ? `<div class="small" style="color:var(--bad)">Último reenvío falló: ${esc(i.error)}</div>` : ''}`;
+      if (i?.ok && i.previa) return '<span class="pill ok">✉ Enviada</span> <span class="small muted">al darle acceso</span>';
+      if (i && !i.ok) return `<span class="pill bad" title="${esc(i.error || '')}">No enviada</span> <span class="small" style="color:var(--bad)">${esc(String(i.error || '').slice(0, 80))}</span>`;
+      return `<span class="small muted" data-perm="${esc(u.email)}">Verificando en SharePoint…</span>`;
+    } }] : []),
+    { t: '', f: (u) => `<div class="btns" style="flex-wrap:nowrap">${conEmpresa && u.activo !== false ? `<button class="btn sm" data-reinv="${esc(u.email)}" title="Volver a enviar el correo de invitación de SharePoint">Reenviar invitación</button>` : ''}<button class="btn sm" data-u="${esc(u.email)}">Editar</button>${u.email !== state.user.email ? `<button class="btn sm danger" data-del-u="${esc(u.email)}">Eliminar</button>` : ''}</div>` },
   ];
   view.innerHTML = `<div class="card"><div class="card-h"><div><h2>Usuarios internos</h2>
       <p class="muted small" style="margin:4px 0 0">Ingresan con su cuenta de Microsoft 365. <strong>Admin</strong>: todo · <strong>Operador</strong>: registra e importa · <strong>Lector</strong>: sólo consulta.
@@ -449,7 +457,23 @@ export async function vUsuarios(view, ctx) {
   $('#b-new').onclick = () => modal({ title: 'Agregar usuario', body: formUsuario({}, false), onOpen: alAbrir,
     onSubmit: async (d) => { resultado(await api('/usuarios', { method: 'POST', body: d })); ctx.rerender(); } });
   $('#b-new-t').onclick = () => registrarTransportistaModal(ctx.rerender);
-  view.addEventListener('click', (e) => {
+  // Usuarios del portal sin registro de invitación (dados de alta antes de esta versión): se consulta SharePoint
+  if (view.querySelector('[data-perm]')) {
+    api('/usuarios/portal/permisos').then((m) => view.querySelectorAll('[data-perm]').forEach((el) => {
+      const v = m[el.dataset.perm];
+      el.outerHTML = v === true ? '<span class="pill ok" title="Tiene permiso en su carpeta de SharePoint: la invitación se envió al darle acceso">✉ Enviada</span> <span class="small muted">al darle acceso</span>'
+        : v === false ? '<span class="pill bad">Sin permiso en SharePoint</span> <span class="small muted">use "Reenviar invitación"</span>' : '<span class="small muted">No se pudo verificar</span>';
+    })).catch(() => view.querySelectorAll('[data-perm]').forEach((el) => { el.textContent = 'No se pudo verificar'; }));
+  }
+  view.addEventListener('click', async (e) => {
+    const ri = e.target.closest('[data-reinv]');
+    if (ri) {
+      if (!(await confirmar(`¿Reenviar el correo de invitación del portal a ${ri.dataset.reinv}?`))) return;
+      ri.disabled = true; ri.textContent = 'Enviando…';
+      try { const r = await api(`/usuarios/${encodeURIComponent(ri.dataset.reinv)}/invitacion`, { method: 'POST' }); if (r?.aviso) toast(r.aviso, true); else toast(`Invitación reenviada a ${ri.dataset.reinv}`); ctx.rerender(); }
+      catch (err) { toast(err.message, true); ri.disabled = false; ri.textContent = 'Reenviar invitación'; }
+      return;
+    }
     const ed = e.target.closest('[data-editar-t]');
     if (ed) {
       const t = transp.find((x) => x.id === Number(ed.dataset.editarT));

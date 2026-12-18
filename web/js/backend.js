@@ -1288,9 +1288,18 @@ async function publicarPortalOp(D, soloEmail = null) {
   }
 }
 /** Crea/actualiza la carpeta del usuario, publica sus datos y le da acceso de lectura. */
-async function activarPortal(email) {
+/** Publica los datos del portal y da el permiso en SharePoint. El correo de invitación se envía sólo la primera vez
+ *  (o si la anterior falló), o cuando se pide "Reenviar invitación"; al editar o republicar ya no se reenvía.
+ *  Queda registrado en el usuario: invitacion = { en, ok, error, por }. */
+async function activarPortal(email, { invitar } = {}) {
   const I = await leer(INDICE, true);
   const u = (I.usuarios || []).find((x) => x.email === email);
+  let previa = false;
+  if (invitar === undefined) {
+    invitar = !u.invitacion?.ok;
+    // Usuarios dados de alta antes de registrar las invitaciones: si ya tienen permiso en su carpeta, ya se les invitó
+    if (invitar && !u.invitacion) { try { previa = (await G.permisosDe(portalDir(email), email)).length > 0; } catch { /* */ } if (previa) invitar = false; }
+  }
   const t = I.transportistas.find((x) => x.id === u.transportista_id);
   const dir = portalDir(email);
   await escribirSiCambia(`${dir}/perfil.json`, { email, nombre: u.nombre, activo: true,
@@ -1301,10 +1310,20 @@ async function activarPortal(email) {
     const D = await leer(await opFile(o.id));
     if (D?.operacion) await publicarPortalOp(D, email);
   }
-  let aviso = null;
+  let aviso = null, errorInv = null;
   try {
-    await G.compartirCarpeta(dir, email, `Pacífico Despachos le dio acceso al portal de transportistas de Control de Unidades (${t.nombre_comercial}). Ingrese en ${G.appUrl()}`);
-  } catch (e) { aviso = `Los datos se publicaron, pero no se pudo dar el permiso en SharePoint: ${e.message}. Compártale la carpeta "${G.getCfg().carpeta}/${dir}" (sólo lectura) manualmente.`; }
+    await G.compartirCarpeta(dir, email, `Pacífico Despachos le dio acceso al portal de transportistas de Control de Unidades (${t.nombre_comercial}). Ingrese en ${G.appUrl()}`, { invitar });
+  } catch (e) { errorInv = e.message; aviso = `Los datos se publicaron, pero no se pudo dar el permiso en SharePoint: ${e.message}. Compártale la carpeta "${G.getCfg().carpeta}/${dir}" (sólo lectura) manualmente.`; }
+  if (invitar || errorInv || previa) {
+    try {
+      await mutar(INDICE, (I2) => {
+        const x = (I2.usuarios || []).find((y) => y.email === email); if (!x) return;
+        if (previa && !errorInv) x.invitacion = { ok: true, en: null, previa: true };
+        else if (!errorInv) x.invitacion = { ok: true, en: ahora(), por: yo?.email || null };
+        else x.invitacion = { ...(x.invitacion || { ok: false }), error: errorInv, error_en: ahora() }; // si ya se envió antes, sigue como enviada
+      });
+    } catch (e) { console.warn('registro invitación', e.message); }
+  }
   // Subcarpeta donde el transportista deja la confirmación de sus reportes (única con permiso de escritura)
   try { await G.compartirCarpeta(`${dir}/Confirmaciones`, email, '', { rol: 'write', invitar: false }); }
   catch (e) { aviso = (aviso ? `${aviso} ` : '') + `No se pudo habilitar la confirmación de reportes desde el portal: ${e.message}.`; }
@@ -1317,6 +1336,23 @@ async function desactivarPortal(email) {
   try { await G.dejarDeCompartir(`${dir}/Confirmaciones`, email); } catch (e) { console.warn('dejarDeCompartir Confirmaciones', e.message); }
   try { publicado.delete(`${dir}/perfil.json`); await G.guardarJSON(`${dir}/perfil.json`, { email, activo: false }, null); } catch { /* */ }
 }
+/** Reenvía el correo de invitación de SharePoint a un usuario del portal. */
+ruta('POST', '/usuarios/:email/invitacion', async ({ email }) => {
+  ADMIN();
+  email = decodeURIComponent(email);
+  const u = ((await leer(INDICE, true)).usuarios || []).find((x) => x.email === email);
+  if (!u || u.rol !== 'transportista') throw err(404, 'Usuario del portal no encontrado');
+  if (u.activo === false) throw err(400, 'El usuario está inactivo: actívelo antes de reenviar la invitación');
+  return activarPortal(email, { invitar: true });
+});
+/** Para los usuarios sin registro de invitación: ¿tienen ya permiso en su carpeta de SharePoint? */
+ruta('GET', '/usuarios/portal/permisos', async () => {
+  ADMIN();
+  const us = ((await leer(INDICE)).usuarios || []).filter((u) => u.rol === 'transportista' && (u.sede || 'chancay') === sede().id);
+  const res = {};
+  await Promise.all(us.map(async (u) => { try { res[u.email] = (await G.permisosDe(portalDir(u.email), u.email)).length > 0; } catch { res[u.email] = null; } }));
+  return res;
+});
 ruta('POST', '/portal/republicar', async () => {
   ADMIN();
   publicado.clear();

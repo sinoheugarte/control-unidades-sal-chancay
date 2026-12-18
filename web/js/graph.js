@@ -293,6 +293,18 @@ export async function compartirCarpeta(ruta, email, mensaje, { rol = 'read', inv
   });
 }
 
+/** Permisos directos (no heredados) de la carpeta para ese correo: para saber si ya se le dio acceso en SharePoint. */
+export async function permisosDe(ruta, email) {
+  const r = await g(await rutaItem(ruta), { raw: true });
+  if (r.status === 404) return [];
+  const id = (await r.json()).id;
+  const perms = (await g(`drives/${await drive()}/items/${id}/permissions`)).value || [];
+  const mail = email.toLowerCase();
+  return perms.filter((p) => !p.inheritedFrom && [p.grantedToV2?.user?.email, p.grantedTo?.user?.email, p.invitation?.email,
+    ...(p.grantedToIdentitiesV2 || []).map((x) => x.user?.email), ...(p.grantedToIdentities || []).map((x) => x.user?.email)]
+    .some((e) => String(e || '').toLowerCase() === mail));
+}
+
 /** Quita todos los permisos que la carpeta tenga otorgados a ese correo. */
 export async function dejarDeCompartir(ruta, email) {
   const r = await g(await rutaItem(ruta), { raw: true });
