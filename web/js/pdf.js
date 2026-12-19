@@ -59,7 +59,8 @@ export async function pdfDetalle(op, viajes, tot) {
   const doc = nuevoDoc('a3');
   let y = await encabezado(doc, op, `DETALLE TRANSPORTE — ${op.nave} / ORDEN ${op.orden}`);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-  const COLS_DETALLE = colsDetalle(), DS = sede().despacho;
+  const hayObs = viajes.some((v) => v._obs), DS = sede().despacho;
+  const COLS_DETALLE = [...colsDetalle(), ...(hayObs ? [['OBSERVACIÓN', '_obs', 60]] : [])];
   const resumen = [
     ['# VIAJES', String(tot.viajes)], ['TN PROG.', n2(tot.tn_programadas)], ...(DS ? [['TN DESPACHO', n2(tot.tn_despacho)]] : []),
     ['TN ACOPIO', n2(tot.tn_acopio)], ['TN DEVUELTAS', n2(tot.tn_devueltas)], DS ? ['TN EN TRÁNSITO', n2(tot.tn_transito)] : ['TN RESTANTES', n2(tot.tn_rest_acopio)], ['PESO PROM.', n2(tot.peso_prom_unidad)],
@@ -78,6 +79,9 @@ export async function pdfDetalle(op, viajes, tot) {
     alternateRowStyles: { fillColor: [247, 249, 252] },
     margin: { left: 8, right: 8, bottom: 12 },
     showFoot: 'lastPage',
+    ...(hayObs ? { columnStyles: { ...Object.fromEntries(COLS_DETALLE.map(([, , , t], i) => [i, { halign: t && t !== 'f' && t !== 'dt' ? 'right' : 'left' }])), [COLS_DETALLE.length - 1]: { cellWidth: 60, halign: 'left' } } } : {}),
+    // Viajes observados en rojo hasta que se resuelvan
+    didParseCell: (h) => { if (h.section === 'body' && viajes[h.row.index]?._alerta) { h.cell.styles.fillColor = [253, 226, 226]; h.cell.styles.textColor = [185, 28, 28]; } },
   });
   piePaginas(doc, op);
   return blob(doc);

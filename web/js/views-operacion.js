@@ -190,7 +190,7 @@ function balance(t, D = true) {
 let filtros = { q: '', t: '', s: '', f: '' };
 export async function vViajes(view, ctx) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
-  const [viajes, transp, unidadesOp] = await Promise.all([api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/transportistas`), api(`/operaciones/${state.opId}/unidades`).catch(() => [])]);
+  const [viajes, transp] = await Promise.all([api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/transportistas`)]);
   const SE = sede(), D = SE.despacho;
   // En Pisco el día de referencia es el de recepción en el puerto (no hay despacho registrado)
   const diaDe = (v) => (D ? v.fecha_despacho : v.fecha_recepcion);
@@ -212,39 +212,9 @@ export async function vViajes(view, ctx) {
     </div>
     <div id="tbl"></div>
   </div>`;
-  // Viajes observados: guía o ticket repetidos, o placa que no es de la empresa según la LISTA (en rojo, con el motivo)
-  const repetidos = (k) => { const m = new Map(); for (const v of viajes) { const x = String(v[k] ?? '').trim(); if (x && x !== '-') m.set(x, [...(m.get(x) || []), v]); } return m; };
-  const porGuia = repetidos('guia'), porTicket = repetidos('ticket');
-  const otros = (lista, v) => lista.filter((x) => x !== v).map((x) => `${x.placa}${x.nro ? ` (viaje ${x.nro})` : ''}`).join(', ');
-  // Placas que no están en la LISTA de esta operación: ¿de qué empresa son? (LISTA y viajes de las otras operaciones)
-  const enLista = new Set(unidadesOp.flatMap((u) => [u.tracto, u.plataforma]).filter(Boolean));
-  const conLista = new Set(unidadesOp.map((u) => u.transportista_id));
-  const sinLista = [...new Set(viajes.filter((v) => v.transportista_id && conLista.has(v.transportista_id)).map((v) => normPlaca(v.placa)).filter((pl) => pl && !enLista.has(pl)))];
-  const duenoExterno = sinLista.length ? await api('/placas/empresas', { method: 'POST', body: { placas: sinLista, excluir_op: state.opId } }).catch(() => ({})) : {};
-  // Otra empresa con la que esa placa ya figura en los viajes de ESTA operación
-  const otraEnOp = (v, pl) => [...new Set(viajes.filter((x) => normPlaca(x.placa) === pl && x.transportista_id && x.transportista_id !== v.transportista_id).map((x) => x.transportista_nombre).filter(Boolean))];
-  const motivos = new Map();
-  for (const v of viajes) {
-    const m = [];
-    const g = porGuia.get(String(v.guia ?? '').trim()), t = porTicket.get(String(v.ticket ?? '').trim());
-    if (g && g.length > 1) m.push(`Guía ${v.guia} repetida: también en ${otros(g, v)}`);
-    if (t && t.length > 1) m.push(`Ticket ${v.ticket} repetido: también en ${otros(t, v)}`);
-    // Placa que no corresponde a la empresa según la LISTA de unidades de la operación
-    const pl = normPlaca(v.placa);
-    if (pl && v.transportista_id) {
-      const duenos = [...new Set(unidadesOp.filter((u) => u.tracto === pl || u.plataforma === pl).map((u) => u.transportista_id))];
-      const nom = (tid) => unidadesOp.find((u) => u.transportista_id === tid)?.transportista_nombre || 'otra empresa';
-      if (duenos.length && !duenos.includes(v.transportista_id)) m.push(`Placa ${pl} registrada en la LISTA de ${duenos.map(nom).join(', ')}, no de ${v.transportista_nombre || 'esta empresa'}`);
-      else if (!duenos.length && conLista.has(v.transportista_id)) {
-        const ext = duenoExterno[pl], otra = otraEnOp(v, pl);
-        const de = ext && ext.empresa && ext.empresa !== v.transportista_nombre ? `; pertenece a ${ext.empresa} (según ${ext.fuente})`
-          : otra.length ? `; en otros viajes de esta operación figura con ${otra.join(', ')}`
-          : ext?.empresa === v.transportista_nombre ? `; figura con ${ext.empresa} en ${ext.fuente}` : '; no figura en ninguna LISTA ni en otras operaciones';
-        m.push(`Placa ${pl} no está en la LISTA de unidades de ${v.transportista_nombre || 'la empresa'}${de}`);
-      }
-    }
-    if (m.length) motivos.set(v.id, m);
-  }
+  // Viajes observados (guía o ticket repetidos, placa que no es de la empresa): los calcula el servidor, igual que
+  // para el Excel y el PDF del detalle, que también los resaltan en rojo
+  const motivos = new Map(Object.entries(await api(`/operaciones/${state.opId}/observaciones`).catch(() => ({}))).map(([k, m]) => [Number(k), m]));
   if (motivos.size) $('#fs').insertAdjacentHTML('beforeend', `<option value="__obs">Observados (${motivos.size})</option>`);
   const obsTexto = (v) => [...(motivos.get(v.id) || []), ...(v.observacion ? [v.observacion] : [])].join(' · ');
   const colObs = { t: 'Observación', f: (v) => (motivos.has(v.id) ? `<span class="obs-alerta">${esc(obsTexto(v))}</span>` : esc(obsTexto(v))) };

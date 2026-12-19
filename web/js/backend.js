@@ -913,11 +913,11 @@ ruta('POST', '/operaciones/:id/importar/lista', async ({ id }, b, form) => {
 /** Copia la LISTA (y opcionalmente la participación de transportistas) desde otra operación. */
 /** ¿De qué empresa es cada placa? Busca en la LISTA de unidades y en los viajes de las otras operaciones de la sede
  *  (la más reciente primero). Devuelve { PLACA: { empresa, fuente } } para las placas que encuentre. */
-ruta('POST', '/placas/empresas', async (p, b = {}) => {
-  const buscar = new Set((b.placas || []).map((x) => C.normPlaca(x)).filter(Boolean));
+async function empresasDePlacas(placas, excluirOp) {
+  const buscar = new Set((placas || []).map((x) => C.normPlaca(x)).filter(Boolean));
   const I = await leer(INDICE);
   const res = {};
-  const ops = [...I.operaciones].filter((o) => o.id !== Number(b.excluir_op)).sort((a, c) => c.id - a.id);
+  const ops = [...I.operaciones].filter((o) => o.id !== Number(excluirOp)).sort((a, c) => c.id - a.id);
   for (const o of ops) {
     if (!buscar.size) break;
     let D; try { D = await leer(await opFile(o.id)); } catch { continue; }
@@ -932,7 +932,55 @@ ruta('POST', '/placas/empresas', async (p, b = {}) => {
     }
   }
   return res;
+}
+ruta('POST', '/placas/empresas', async (p, b = {}) => empresasDePlacas(b.placas, b.excluir_op));
+
+/** Viajes observados de la operación: guía o ticket repetidos, o placa que no corresponde a la empresa según la LISTA
+ *  (dice a qué empresa pertenece). Devuelve Map(id de viaje → [motivos]). Se usa en pantalla, Excel y PDF del detalle. */
+async function observacionesViajes(D, I, viajes) {
+  const unidadesOp = unidadesDe(D, I);
+  const repetidos = (k) => { const m = new Map(); for (const v of viajes) { const x = String(v[k] ?? '').trim(); if (x && x !== '-') m.set(x, [...(m.get(x) || []), v]); } return m; };
+  const porGuia = repetidos('guia'), porTicket = repetidos('ticket');
+  const otros = (lista, v) => lista.filter((x) => x !== v).map((x) => `${x.placa}${x.nro ? ` (viaje ${x.nro})` : ''}`).join(', ');
+  const enLista = new Set(unidadesOp.flatMap((u) => [u.tracto, u.plataforma]).filter(Boolean));
+  const conLista = new Set(unidadesOp.map((u) => u.transportista_id));
+  const sinLista = [...new Set(viajes.filter((v) => v.transportista_id && conLista.has(v.transportista_id)).map((v) => C.normPlaca(v.placa)).filter((pl) => pl && !enLista.has(pl)))];
+  const duenoExterno = sinLista.length ? await empresasDePlacas(sinLista, D.operacion?.id).catch(() => ({})) : {};
+  const otraEnOp = (v, pl) => [...new Set(viajes.filter((x) => C.normPlaca(x.placa) === pl && x.transportista_id && x.transportista_id !== v.transportista_id).map((x) => x.transportista_nombre).filter(Boolean))];
+  const motivos = new Map();
+  for (const v of viajes) {
+    const m = [];
+    const g = porGuia.get(String(v.guia ?? '').trim()), t = porTicket.get(String(v.ticket ?? '').trim());
+    if (g && g.length > 1) m.push(`Guía ${v.guia} repetida: también en ${otros(g, v)}`);
+    if (t && t.length > 1) m.push(`Ticket ${v.ticket} repetido: también en ${otros(t, v)}`);
+    const pl = C.normPlaca(v.placa);
+    if (pl && v.transportista_id) {
+      const duenos = [...new Set(unidadesOp.filter((u) => u.tracto === pl || u.plataforma === pl).map((u) => u.transportista_id))];
+      const nom = (tid) => unidadesOp.find((u) => u.transportista_id === tid)?.transportista_nombre || 'otra empresa';
+      if (duenos.length && !duenos.includes(v.transportista_id)) m.push(`Placa ${pl} registrada en la LISTA de ${duenos.map(nom).join(', ')}, no de ${v.transportista_nombre || 'esta empresa'}`);
+      else if (!duenos.length && conLista.has(v.transportista_id)) {
+        const ext = duenoExterno[pl], otra = otraEnOp(v, pl);
+        const de = ext && ext.empresa && ext.empresa !== v.transportista_nombre ? `; pertenece a ${ext.empresa} (según ${ext.fuente})`
+          : otra.length ? `; en otros viajes de esta operación figura con ${otra.join(', ')}`
+          : ext?.empresa === v.transportista_nombre ? `; figura con ${ext.empresa} en ${ext.fuente}` : '; no figura en ninguna LISTA ni en otras operaciones';
+        m.push(`Placa ${pl} no está en la LISTA de unidades de ${v.transportista_nombre || 'la empresa'}${de}`);
+      }
+    }
+    if (m.length) motivos.set(v.id, m);
+  }
+  return motivos;
+}
+ruta('GET', '/operaciones/:id/observaciones', async ({ id }) => {
+  const { D, I, viajes } = await cargar(id);
+  return Object.fromEntries(await observacionesViajes(D, I, viajes));
 });
+/** Para el Excel y el PDF del detalle: cada viaje lleva sus motivos (_obs) para resaltarlo en rojo. */
+async function viajesConObservaciones(id) {
+  const c = await cargar(id);
+  const m = await observacionesViajes(c.D, c.I, c.viajes);
+  return { ...c, viajes: c.viajes.map((v) => ({ ...v, _obs: [...(m.get(v.id) || []), ...(v.observacion ? [v.observacion] : [])].join(' · '), _alerta: m.has(v.id) })) };
+}
+
 ruta('POST', '/operaciones/:id/copiar-lista', async ({ id }, b) => {
   ESCRIBE();
   const origen = await datosOp(N(b.origen_id));
@@ -1001,7 +1049,7 @@ ruta('POST', '/operaciones/:id/importar/:tipo', async ({ id, tipo }, b, form) =>
 
 /* exportación (devuelve { blob, nombre }) */
 ruta('GET', '/operaciones/:id/exportar/detalle', async ({ id }) => {
-  const { op, viajes, embarque } = await cargar(id);
+  const { op, viajes, embarque } = await viajesConObservaciones(id);
   return { blob: await X.exportarDetalle(op, viajes, C.totales(viajes, op, embarque)), nombre: `${nombreReporte(op)} - DETALLE TRANSPORTE.xlsx` };
 });
 ruta('GET', '/operaciones/:id/exportar/transportista/:tid', async ({ id, tid }) => {
@@ -1179,7 +1227,7 @@ async function todosTransportistas(id) {
 }
 ruta('GET', '/operaciones/:id/transportistas/:tid/reporte', async ({ id, tid }) => grupoTransportista(id, tid));
 ruta('GET', '/operaciones/:id/exportar/detalle-pdf', async ({ id }) => {
-  const { op, viajes, embarque } = await cargar(id);
+  const { op, viajes, embarque } = await viajesConObservaciones(id);
   return { blob: await P.pdfDetalle(op, viajes, C.totales(viajes, op, embarque)), nombre: `${nombreReporte(op)} - DETALLE TRANSPORTE.pdf` };
 });
 ruta('GET', '/operaciones/:id/exportar/transportista-pdf/:tid', async ({ id, tid }) => {

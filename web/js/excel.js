@@ -861,7 +861,9 @@ export async function exportarDetalle(op, viajes, tot) {
   ws.getCell('C2').font = { bold: true, size: 14, color: { argb: AZUL } };
   ws.getCell('C3').value = `DETALLE TRANSPORTE — ${op.nave} / ORDEN ${op.orden}`;
   ws.getCell('C3').font = { bold: true, size: 11 };
-  const COLS_DETALLE = colsDetalle();
+  // Viajes observados (guía/ticket repetidos, placa de otra empresa): columna OBSERVACIÓN y fila en rojo hasta resolverlo
+  const hayObs = viajes.some((v) => v._obs);
+  const COLS_DETALLE = [...colsDetalle(), ...(hayObs ? [['OBSERVACIÓN', '_obs', 60]] : [])];
   const res = [
     ['K', '# VIAJES', tot.viajes, '0'], sede().despacho ? ['K', 'TN DESPACHO', tot.tn_despacho, FMT.n] : ['K', 'TN RESTANTES', tot.tn_rest_acopio, FMT.n], ['K', 'PESO PROM.', tot.peso_prom_unidad, FMT.n],
     ['N', 'TN PROG.', tot.tn_programadas, FMT.n], ['N', 'TN ACOPIO', tot.tn_acopio, FMT.n], ['N', 'TN DEVUELTAS', tot.tn_devueltas, FMT.n],
@@ -876,6 +878,16 @@ export async function exportarDetalle(op, viajes, tot) {
   cabecera(ws.getRow(6));
   COLS_DETALLE.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; });
   filasDatos(ws, COLS_DETALLE, viajes, 1);
+  viajes.forEach((v, i) => {
+    if (!v._alerta) return;
+    const row = ws.getRow(7 + i);
+    for (let c = 1; c <= COLS_DETALLE.length; c++) {
+      const cel = row.getCell(c);
+      cel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE2E2' } };
+      cel.font = { size: 9, color: { argb: 'FFB91C1C' }, bold: c === COLS_DETALLE.length };
+    }
+  });
+  if (hayObs) ws.getColumn(COLS_DETALLE.length).alignment = { wrapText: true, vertical: 'top' };
   const t = ws.addRow(totalesCols(COLS_DETALLE, viajes));
   t.font = { bold: true, size: 9 };
   COLS_DETALLE.forEach(([, , , f], i) => { if (f === 'n') t.getCell(i + 1).numFmt = FMT.n; });
