@@ -190,7 +190,7 @@ function balance(t, D = true) {
 let filtros = { q: '', t: '', s: '', f: '' };
 export async function vViajes(view, ctx) {
   if (!state.opId) { view.innerHTML = sinOperacion(); return; }
-  const [viajes, transp] = await Promise.all([api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/transportistas`)]);
+  const [viajes, transp, unidadesOp] = await Promise.all([api(`/operaciones/${state.opId}/viajes`), api(`/operaciones/${state.opId}/transportistas`), api(`/operaciones/${state.opId}/unidades`).catch(() => [])]);
   const SE = sede(), D = SE.despacho;
   // En Pisco el día de referencia es el de recepción en el puerto (no hay despacho registrado)
   const diaDe = (v) => (D ? v.fecha_despacho : v.fecha_recepcion);
@@ -212,7 +212,7 @@ export async function vViajes(view, ctx) {
     </div>
     <div id="tbl"></div>
   </div>`;
-  // Viajes observados: guía o ticket repetidos en la operación (se resaltan en rojo y se explica el motivo)
+  // Viajes observados: guía o ticket repetidos, o placa que no es de la empresa según la LISTA (en rojo, con el motivo)
   const repetidos = (k) => { const m = new Map(); for (const v of viajes) { const x = String(v[k] ?? '').trim(); if (x && x !== '-') m.set(x, [...(m.get(x) || []), v]); } return m; };
   const porGuia = repetidos('guia'), porTicket = repetidos('ticket');
   const otros = (lista, v) => lista.filter((x) => x !== v).map((x) => `${x.placa}${x.nro ? ` (viaje ${x.nro})` : ''}`).join(', ');
@@ -222,6 +222,14 @@ export async function vViajes(view, ctx) {
     const g = porGuia.get(String(v.guia ?? '').trim()), t = porTicket.get(String(v.ticket ?? '').trim());
     if (g && g.length > 1) m.push(`Guía ${v.guia} repetida: también en ${otros(g, v)}`);
     if (t && t.length > 1) m.push(`Ticket ${v.ticket} repetido: también en ${otros(t, v)}`);
+    // Placa que no corresponde a la empresa según la LISTA de unidades de la operación
+    const pl = normPlaca(v.placa);
+    if (pl && v.transportista_id) {
+      const duenos = [...new Set(unidadesOp.filter((u) => u.tracto === pl || u.plataforma === pl).map((u) => u.transportista_id))];
+      const nom = (tid) => unidadesOp.find((u) => u.transportista_id === tid)?.transportista_nombre || 'otra empresa';
+      if (duenos.length && !duenos.includes(v.transportista_id)) m.push(`Placa ${pl} registrada en la LISTA de ${duenos.map(nom).join(', ')}, no de ${v.transportista_nombre || 'esta empresa'}`);
+      else if (!duenos.length && unidadesOp.some((u) => u.transportista_id === v.transportista_id)) m.push(`Placa ${pl} no está en la LISTA de unidades de ${v.transportista_nombre || 'la empresa'}`);
+    }
     if (m.length) motivos.set(v.id, m);
   }
   if (motivos.size) $('#fs').insertAdjacentHTML('beforeend', `<option value="__obs">Observados (${motivos.size})</option>`);
