@@ -216,6 +216,13 @@ export async function vViajes(view, ctx) {
   const repetidos = (k) => { const m = new Map(); for (const v of viajes) { const x = String(v[k] ?? '').trim(); if (x && x !== '-') m.set(x, [...(m.get(x) || []), v]); } return m; };
   const porGuia = repetidos('guia'), porTicket = repetidos('ticket');
   const otros = (lista, v) => lista.filter((x) => x !== v).map((x) => `${x.placa}${x.nro ? ` (viaje ${x.nro})` : ''}`).join(', ');
+  // Placas que no están en la LISTA de esta operación: ¿de qué empresa son? (LISTA y viajes de las otras operaciones)
+  const enLista = new Set(unidadesOp.flatMap((u) => [u.tracto, u.plataforma]).filter(Boolean));
+  const conLista = new Set(unidadesOp.map((u) => u.transportista_id));
+  const sinLista = [...new Set(viajes.filter((v) => v.transportista_id && conLista.has(v.transportista_id)).map((v) => normPlaca(v.placa)).filter((pl) => pl && !enLista.has(pl)))];
+  const duenoExterno = sinLista.length ? await api('/placas/empresas', { method: 'POST', body: { placas: sinLista, excluir_op: state.opId } }).catch(() => ({})) : {};
+  // Otra empresa con la que esa placa ya figura en los viajes de ESTA operación
+  const otraEnOp = (v, pl) => [...new Set(viajes.filter((x) => normPlaca(x.placa) === pl && x.transportista_id && x.transportista_id !== v.transportista_id).map((x) => x.transportista_nombre).filter(Boolean))];
   const motivos = new Map();
   for (const v of viajes) {
     const m = [];
@@ -228,7 +235,13 @@ export async function vViajes(view, ctx) {
       const duenos = [...new Set(unidadesOp.filter((u) => u.tracto === pl || u.plataforma === pl).map((u) => u.transportista_id))];
       const nom = (tid) => unidadesOp.find((u) => u.transportista_id === tid)?.transportista_nombre || 'otra empresa';
       if (duenos.length && !duenos.includes(v.transportista_id)) m.push(`Placa ${pl} registrada en la LISTA de ${duenos.map(nom).join(', ')}, no de ${v.transportista_nombre || 'esta empresa'}`);
-      else if (!duenos.length && unidadesOp.some((u) => u.transportista_id === v.transportista_id)) m.push(`Placa ${pl} no está en la LISTA de unidades de ${v.transportista_nombre || 'la empresa'}`);
+      else if (!duenos.length && conLista.has(v.transportista_id)) {
+        const ext = duenoExterno[pl], otra = otraEnOp(v, pl);
+        const de = ext && ext.empresa && ext.empresa !== v.transportista_nombre ? `; pertenece a ${ext.empresa} (según ${ext.fuente})`
+          : otra.length ? `; en otros viajes de esta operación figura con ${otra.join(', ')}`
+          : ext?.empresa === v.transportista_nombre ? `; figura con ${ext.empresa} en ${ext.fuente}` : '; no figura en ninguna LISTA ni en otras operaciones';
+        m.push(`Placa ${pl} no está en la LISTA de unidades de ${v.transportista_nombre || 'la empresa'}${de}`);
+      }
     }
     if (m.length) motivos.set(v.id, m);
   }

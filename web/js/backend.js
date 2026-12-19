@@ -911,6 +911,28 @@ ruta('POST', '/operaciones/:id/importar/lista', async ({ id }, b, form) => {
 });
 
 /** Copia la LISTA (y opcionalmente la participación de transportistas) desde otra operación. */
+/** ¿De qué empresa es cada placa? Busca en la LISTA de unidades y en los viajes de las otras operaciones de la sede
+ *  (la más reciente primero). Devuelve { PLACA: { empresa, fuente } } para las placas que encuentre. */
+ruta('POST', '/placas/empresas', async (p, b = {}) => {
+  const buscar = new Set((b.placas || []).map((x) => C.normPlaca(x)).filter(Boolean));
+  const I = await leer(INDICE);
+  const res = {};
+  const ops = [...I.operaciones].filter((o) => o.id !== Number(b.excluir_op)).sort((a, c) => c.id - a.id);
+  for (const o of ops) {
+    if (!buscar.size) break;
+    let D; try { D = await leer(await opFile(o.id)); } catch { continue; }
+    if (!D?.operacion) continue;
+    const nom = `${D.operacion.nave} · Orden ${D.operacion.orden}`;
+    for (const u of D.unidades || []) for (const pl of [u.tracto, u.plataforma]) {
+      if (pl && buscar.has(pl) && u.transportista_id) { res[pl] = { empresa: nombreT(I.transportistas, u.transportista_id), fuente: `LISTA de ${nom}` }; buscar.delete(pl); }
+    }
+    for (const v of [...(D.viajes || [])].reverse()) {
+      const pl = C.normPlaca(v.placa);
+      if (pl && buscar.has(pl) && v.transportista_id) { res[pl] = { empresa: nombreT(I.transportistas, v.transportista_id), fuente: `viajes de ${nom}` }; buscar.delete(pl); }
+    }
+  }
+  return res;
+});
 ruta('POST', '/operaciones/:id/copiar-lista', async ({ id }, b) => {
   ESCRIBE();
   const origen = await datosOp(N(b.origen_id));
