@@ -877,6 +877,8 @@ export async function exportarDetalle(op, viajes, tot) {
   ws.getRow(6).values = COLS_DETALLE.map((c) => c[0]);
   cabecera(ws.getRow(6));
   COLS_DETALLE.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; });
+  // Las columnas donde van los valores del resumen de arriba (TN TOTAL, TN ACOPIO, etc.) deben caber completos
+  for (const [col] of res) { const c = ws.getColumn(String.fromCharCode(col.charCodeAt(0) + 1)); c.width = Math.max(c.width || 0, 13); }
   filasDatos(ws, COLS_DETALLE, viajes, 1);
   viajes.forEach((v, i) => {
     if (!v._alerta) return;
