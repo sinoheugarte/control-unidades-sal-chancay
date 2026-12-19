@@ -887,7 +887,8 @@ export async function exportarDetalle(op, viajes, tot) {
       cel.font = { size: 9, color: { argb: 'FFB91C1C' }, bold: c === COLS_DETALLE.length };
     }
   });
-  if (hayObs) ws.getColumn(COLS_DETALLE.length).alignment = { wrapText: true, vertical: 'top' };
+  // Texto de la observación en varias líneas, sólo en las filas de datos (el título conserva el formato de cabecera)
+  if (hayObs) viajes.forEach((v, i) => { if (v._obs) ws.getRow(7 + i).getCell(COLS_DETALLE.length).alignment = { wrapText: true, vertical: 'top' }; });
   const t = ws.addRow(totalesCols(COLS_DETALLE, viajes));
   t.font = { bold: true, size: 9 };
   COLS_DETALLE.forEach(([, , , f], i) => { if (f === 'n') t.getCell(i + 1).numFmt = FMT.n; });
