@@ -808,6 +808,8 @@ export function valorCelda(v, k, tipo) {
 const FMT = { f: 'dd/mm/yyyy', dt: 'dd/mm/yyyy hh:mm:ss', h: '[h]:mm:ss', n: '#,##0.000', i: '0', t: '#,##0.000' };
 
 const AZUL = 'FF1F4E79';
+const ROJO = 'FFFF0000';
+const AMARILLO = 'FFFFFF00';
 const borde = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
 /** Autofiltro en la fila de encabezados y paneles inmovilizados hasta esa fila (como una tabla de Excel). */
 function autoFiltro(ws, fila, desde, hasta, ultima) {
@@ -1072,12 +1074,16 @@ export async function exportarResumenAnual(anio, ops, { soloTabla = false } = {}
     cabecera(h.getRow(4));
     for (const r of o.filas) {
       const row = h.addRow([null, ...COLS_RESUMEN_T.map(([, k]) => r[k] ?? (k === 'observacion' ? '' : 0))]);
-      COLS_RESUMEN_T.forEach(([, , , tp], i) => { const c = row.getCell(i + 2); c.border = borde; c.font = { size: 9 }; if (FMT[tp]) c.numFmt = FMT[tp]; });
+      COLS_RESUMEN_T.forEach(([, k, , tp], i) => {
+        const c = row.getCell(i + 2); c.border = borde; c.font = { size: 9 }; if (FMT[tp]) c.numFmt = FMT[tp];
+        // Los que no participaron: observación en letra roja
+        if (k === 'observacion' && /NO\s*PARTICIP/i.test(r[k] || '')) c.font = { size: 9, color: { argb: ROJO } };
+      });
     }
     autoFiltro(h, 4, 2, COLS_RESUMEN_T.length + 1, 4 + o.filas.length);
     const tr = h.addRow([null, ...totalResumenT(COLS_RESUMEN_T, o.filas)]);
     tr.font = { bold: true, size: 9 };
-    COLS_RESUMEN_T.forEach(([, k, , tp], i) => { const c = tr.getCell(i + 2); if (tp === 't') c.numFmt = FMT.t; else if (tp === 'i') c.numFmt = '#,##0'; if (k === 'tn_prom_unidad') c.alignment = { horizontal: 'right' }; });
+    COLS_RESUMEN_T.forEach(([, k, , tp], i) => { const c = tr.getCell(i + 2); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AMARILLO } }; if (tp === 't') c.numFmt = FMT.t; else if (tp === 'i') c.numFmt = '#,##0'; if (k === 'tn_prom_unidad') c.alignment = { horizontal: 'right' }; });
   }
   return blob(wb);
 }
